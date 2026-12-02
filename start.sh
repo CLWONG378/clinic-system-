@@ -1,8 +1,8 @@
 #!/bin/sh
 
 APP_DIR="/volume1/lohasc/backend"
-VENV_DIR="/volume1/lohasc/venv"
-LOG_FILE="/volume1/lohasc/uvicorn.log"
+VENV_BIN="/volume1/Lohas_Medical/venv/bin"
+LOG_FILE="/volume1/Lohas_Medical/uvicorn.log"
 
 cd "$APP_DIR" || exit 1
 
@@ -13,4 +13,4 @@ done
 rm -rf "$APP_DIR/__pycache__"
 
 nohup env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
-    "$VENV_DIR/bin/uvicorn" main:app --host 0.0.0.0 --port 8000 >> "$LOG_FILE" 2>&1 &
+    "$VENV_BIN/uvicorn" main:app --host 0.0.0.0 --port 8000 >> "$LOG_FILE" 2>&1 &
