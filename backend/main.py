@@ -4,7 +4,7 @@ import sqlite3
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 from fastapi import Body, FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -135,7 +135,7 @@ def _generate_member_code(patient_id: int) -> str:
     return f"LM-{year}-{patient_id:04d}"
 
 
-def _find_or_create_patient(cursor, name: str, phone: str, email: str) -> tuple[int, str, bool]:
+def _find_or_create_patient(cursor, name: str, phone: str, email: str) -> Tuple[int, str, bool]:
     """
     Matches an existing patient by normalized phone (or email) so returning
     patients reuse one unified member profile. Creates a new profile if none exists.
