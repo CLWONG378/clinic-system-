@@ -2,12 +2,13 @@ import os
 import re
 import sqlite3
 from pathlib import Path
+from typing import Optional
 
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE = os.getenv("DATABASE_PATH", str(BASE_DIR / "clinic.db"))
 
 
-def normalize_phone(phone: str | None) -> str:
+def normalize_phone(phone: Optional[str]) -> str:
     """Strips spaces, dashes, and '+' so returning members match reliably."""
     if not phone:
         return ""
