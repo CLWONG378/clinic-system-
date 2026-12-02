@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Optional
 from docx.shared import Mm
 from docxtpl import DocxTemplate, InlineImage
 
@@ -35,7 +36,7 @@ def format_hkd(amount: float) -> str:
     return f"HK$ {int(val):,}" if val.is_integer() else f"HK$ {val:,.2f}"
 
 
-def resolve_receipt_category(service: str, category_override: str | None = None) -> str:
+def resolve_receipt_category(service: str, category_override: Optional[str] = None) -> str:
     valid = {"tcm", "product", "physio", "chiro"}
     if category_override and category_override in valid:
         return category_override
@@ -51,7 +52,7 @@ def build_receipt_context(
     service: str,
     amount: float,
     diagnosis: str = "",
-    category_override: str | None = None,
+    category_override: Optional[str] = None,
 ) -> dict:
     """Builds the exact template dictionary matching the 4-item LOHAS Medical receipt."""
     category = resolve_receipt_category(service, category_override)
