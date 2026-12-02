@@ -83,7 +83,8 @@ def generate_receipt_pdf(
 ) -> Path:
     """
     Populates the Word receipt template (including checkboxes & company stamp),
-    converts it to a portable PDF via LibreOffice headless mode, and returns the PDF Path.
+    converts it to a portable PDF via LibreOffice headless mode if available,
+    or falls back to returning the rendered .docx Path if LibreOffice is unavailable.
     """
     receipt_no = str(receipt_context.get("receipt_no") or "").strip()
     if not receipt_no:
@@ -116,6 +117,9 @@ def generate_receipt_pdf(
     doc.render(context)
     doc.save(str(docx_path))
 
+    if shutil.which(LIBREOFFICE_BIN) is None:
+        return docx_path
+
     profile_dir = Path(tempfile.mkdtemp(prefix="lo_receipt_profile_"))
     try:
         profile_uri = profile_dir.as_uri()
@@ -132,12 +136,12 @@ def generate_receipt_pdf(
         ]
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if result.returncode != 0 or not pdf_path.exists():
-            raise RuntimeError(
-                f"LibreOffice PDF conversion failed: {result.stderr or result.stdout}"
-            )
+            return docx_path
+    except FileNotFoundError:
+        return docx_path
     finally:
         shutil.rmtree(profile_dir, ignore_errors=True)
-        if not KEEP_GENERATED_DOCX and docx_path.exists():
+        if not KEEP_GENERATED_DOCX and docx_path.exists() and pdf_path.exists():
             docx_path.unlink(missing_ok=True)
 
-    return pdf_path
+    return pdf_path if pdf_path.exists() else docx_path

@@ -606,7 +606,7 @@ def record_payment_and_receipt(data: DirectPaymentCreate):
 
 @app.get("/receipt/{receipt_id}/download")
 def download_receipt(receipt_id: int):
-    """Downloads the generated portable PDF receipt."""
+    """Downloads the generated receipt file (.pdf or .docx)."""
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT receipt_no, file_path FROM receipts WHERE id = ?", (receipt_id,))
@@ -618,12 +618,20 @@ def download_receipt(receipt_id: int):
 
     full_path = (RECEIPTS_DIR / row["file_path"]).resolve()
     if not str(full_path).startswith(str(RECEIPTS_DIR.resolve())) or not full_path.exists():
-        raise HTTPException(status_code=404, detail="Receipt PDF file not found on disk")
+        raise HTTPException(status_code=404, detail="Receipt file not found on disk")
+
+    is_docx = full_path.suffix.lower() == ".docx"
+    media_type = (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        if is_docx
+        else "application/pdf"
+    )
+    ext = ".docx" if is_docx else ".pdf"
 
     return FileResponse(
         path=str(full_path),
-        media_type="application/pdf",
-        filename=f"{row['receipt_no']}.pdf",
+        media_type=media_type,
+        filename=f"{row['receipt_no']}{ext}",
     )
 
 @app.get("/receipts/{patient_id}")
