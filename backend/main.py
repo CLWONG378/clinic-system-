@@ -1305,6 +1305,13 @@ def consume_package(data: PackageConsume):
         "status": new_status
     }
 
+@app.get("/", include_in_schema=False)
+def root_about_page():
+    about_path = PAGES_DIR / "about.html"
+    if about_path.exists():
+        return FileResponse(str(about_path), media_type="text/html")
+    raise HTTPException(status_code=404, detail="About page not found")
+
 # --- Static Files & Frontend HTML Mounts ---
 
 if UPLOADS_DIR.exists():
