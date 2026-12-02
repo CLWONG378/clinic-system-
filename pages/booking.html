@@ -55,6 +55,9 @@
                     <option value="posture_adjustment" data-key="posture_adjustment">體態調整</option>
                     <option value="foot_treatment" data-key="foot_treatment">足科治療</option>
                     <option value="chinese_orthopedics" data-key="chinese_orthopedics">中醫骨科</option>
+                    <option value="psychological_consultation" data-key="psychological_consultation">心理諮詢</option>
+                    <option value="nutrition" data-key="nutrition">營養食療</option>
+                    <option value="online_consultation" data-key="online_consultation">網上診症</option>
                 </select>
 
                 <!-- 2. Choose Doctor by Side-by-Side Image Buttons -->
@@ -106,8 +109,35 @@
                 <label for="email" data-key="email">電郵</label>
                 <input id="email" type="email" placeholder="example@email.com">
 
-                <button type="submit" data-key="submit_booking">提交預約</button>
+                <!-- 5. Online Payment & Instant Receipt -->
+                <h3 data-key="online_payment">網上付款及電子收據</h3>
+
+                <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; cursor: pointer;">
+                    <input id="pay-now-checkbox" type="checkbox" checked style="width: auto;">
+                    <span>立即完成網上付款並自動下載 PDF 電子收據</span>
+                </label>
+
+                <div id="online-payment-fields">
+                    <label for="payment-amount">診症金額 (HK$)</label>
+                    <input id="payment-amount" type="number" step="0.01" min="0" value="700" placeholder="700">
+
+                    <label for="payment-method">付款方式</label>
+                    <select id="payment-method">
+                        <option value="Online Card">信用卡 / 網上付款 (Online Card)</option>
+                        <option value="FPS (轉數快)">轉數快 (FPS)</option>
+                        <option value="PayMe">PayMe</option>
+                        <option value="AlipayHK / WeChat Pay">AlipayHK / WeChat Pay</option>
+                    </select>
+
+                    <label for="transaction-ref">交易編號 / 參考碼（選填）</label>
+                    <input id="transaction-ref" type="text" placeholder="例如：FPS-20261202-01">
+                </div>
+
+                <button type="submit" id="submit-booking-btn" data-key="submit_booking">提交預約</button>
             </form>
+
+            <!-- Instant Booking Confirmation & PDF Receipt Download Box -->
+            <div id="booking-result" style="margin-top: 20px;"></div>
         </section>
     </main>
 
@@ -126,12 +156,12 @@
             const dateInput = document.getElementById("appointment-date");
 
             flatpickr(dateInput, {
-                dateFormat: "Y-m-d",     // Standard format (e.g., 2026-11-20)
+                dateFormat: "Y-m-d",     // Standard format (e.g., 2026-12-02)
                 allowInput: true,        // Lets users type numbers directly
                 minDate: "today",        // Prevents booking past dates
                 disable: [
                     function(date) {
-                        // Optional: disable Sundays (0) since clinic is closed
+                        // Disable Sundays (0) since clinic is closed
                         return (date.getDay() === 0);
                     }
                 ],

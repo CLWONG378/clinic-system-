@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from database import create_tables, get_connection, normalize_phone
+from receipt_generator import RECEIPTS_DIR, build_receipt_context, generate_receipt_pdf
 
 app = FastAPI(title="LOHAS Medical Clinic System")
 
@@ -25,6 +26,7 @@ ASSETS_DIR = ROOT_DIR / "assets"
 UPLOADS_DIR = BASE_DIR / "uploads"
 
 os.makedirs(UPLOADS_DIR, exist_ok=True)
+os.makedirs(RECEIPTS_DIR, exist_ok=True)
 
 # --- CORS Middleware ---
 app.add_middleware(
@@ -57,17 +59,33 @@ class Booking(BaseModel):
     appointment_time: str
     source: Optional[str] = "web"
     notes: Optional[str] = ""
-    # Optional online payment fields at booking time
+    # Optional online payment & receipt fields at booking time
     amount: Optional[float] = 0.0
     payment_method: Optional[str] = ""
     transaction_ref: Optional[str] = ""
     payment_status: Optional[str] = "Unpaid"  # "Unpaid" or "Paid"
+    diagnosis: Optional[str] = ""
+    receipt_category: Optional[str] = None    # Optional override: "tcm", "product", "physio", "chiro"
 
 class PaymentConfirm(BaseModel):
     appointment_id: int
     amount: float
     method: str = "Online"
     transaction_ref: str = ""
+    diagnosis: Optional[str] = ""
+    receipt_category: Optional[str] = None
+
+class DirectPaymentCreate(BaseModel):
+    patient_id: int
+    appointment_id: Optional[int] = None
+    item_type: str = "treatment"   # "treatment", "package", or "product"
+    item_name: str                 # e.g., "脊柱矯正", "10次物理治療套餐", "健康產品 - 護腰帶"
+    service: Optional[str] = ""    # Used to auto-tick checkbox if item_type == "treatment"
+    amount: float
+    method: str = "Online"
+    transaction_ref: Optional[str] = ""
+    diagnosis: Optional[str] = ""
+    receipt_category: Optional[str] = None  # "tcm", "product", "physio", "chiro"
 
 class PatientPackageCreate(BaseModel):
     patient_id: int
@@ -102,6 +120,7 @@ class PatientUpdate(BaseModel):
 def _generate_member_code(patient_id: int) -> str:
     year = datetime.now().year
     return f"LM-{year}-{patient_id:04d}"
+
 
 def _find_or_create_patient(cursor, name: str, phone: str, email: str) -> tuple[int, str, bool]:
     """
@@ -158,6 +177,124 @@ def _find_or_create_patient(cursor, name: str, phone: str, email: str) -> tuple[
     )
     return patient_id, member_code, True
 
+
+def _issue_receipt_record(
+    cursor,
+    *,
+    patient_id: int,
+    amount: float,
+    method: str = "Online",
+    transaction_ref: str = "",
+    diagnosis: str = "",
+    item_type: str = "treatment",
+    item_name: str = "",
+    service: str = "",
+    appointment_id: Optional[int] = None,
+    payment_id: Optional[int] = None,
+    category_override: Optional[str] = None,
+) -> dict:
+    """
+    Generates a stamped PDF receipt from the Word template for a payment
+    (treatment/appointment, package, or health product) and logs a portable
+    relative path in the receipts table.
+    """
+    if payment_id is not None:
+        cursor.execute(
+            "SELECT id, receipt_no FROM receipts WHERE payment_id = ? LIMIT 1",
+            (payment_id,)
+        )
+        existing = cursor.fetchone()
+        if existing:
+            return {
+                "receipt_id": existing["id"],
+                "receipt_no": existing["receipt_no"],
+                "download_url": f"/receipt/{existing['id']}/download",
+            }
+    elif appointment_id is not None:
+        cursor.execute(
+            "SELECT id, receipt_no FROM receipts WHERE appointment_id = ? LIMIT 1",
+            (appointment_id,)
+        )
+        existing = cursor.fetchone()
+        if existing:
+            return {
+                "receipt_id": existing["id"],
+                "receipt_no": existing["receipt_no"],
+                "download_url": f"/receipt/{existing['id']}/download",
+            }
+
+    cursor.execute(
+        "SELECT member_code, name FROM patients WHERE id = ?",
+        (patient_id,)
+    )
+    patient = cursor.fetchone()
+    if not patient:
+        raise HTTPException(status_code=404, detail="Patient not found for receipt generation")
+
+    now = datetime.now()
+    issue_date = now.strftime("%Y-%m-%d")
+    date_compact = now.strftime("%Y%m%d")
+
+    cursor.execute(
+        "SELECT COUNT(*) + 1 AS seq FROM receipts WHERE receipt_no LIKE ?",
+        (f"RCPT-{date_compact}-%",)
+    )
+    seq = cursor.fetchone()["seq"]
+    receipt_no = f"RCPT-{date_compact}-{seq:04d}"
+    file_no = patient["member_code"] or _generate_member_code(patient_id)
+
+    resolved_category = category_override
+    if not resolved_category:
+        if item_type == "product":
+            resolved_category = "product"
+        elif item_type == "package" and not service:
+            resolved_category = "physio"
+
+    context = build_receipt_context(
+        receipt_no=receipt_no,
+        issue_date=issue_date,
+        file_no=file_no,
+        patient_name=patient["name"] or "",
+        service=service,
+        amount=amount,
+        diagnosis=diagnosis or item_name,
+        category_override=resolved_category,
+    )
+
+    pdf_path = generate_receipt_pdf(context)
+    rel_path = str(pdf_path.relative_to(RECEIPTS_DIR))
+
+    cursor.execute(
+        """
+        INSERT INTO receipts (
+            receipt_no, appointment_id, payment_id, patient_id,
+            item_type, item_name, amount, method, transaction_ref, diagnosis, file_path, issued_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            receipt_no,
+            appointment_id,
+            payment_id,
+            patient_id,
+            item_type,
+            item_name,
+            float(amount or 0),
+            method or "Online",
+            transaction_ref or "",
+            diagnosis or "",
+            rel_path,
+            now.isoformat(timespec="seconds"),
+        )
+    )
+    receipt_id = cursor.lastrowid
+
+    return {
+        "receipt_id": receipt_id,
+        "receipt_no": receipt_no,
+        "download_url": f"/receipt/{receipt_id}/download",
+    }
+
 # --- API Endpoints ---
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -191,6 +328,7 @@ def get_booked_slots(doctor: str, appointment_date: str):
 def create_booking(booking: Booking):
     conn = get_connection()
     cursor = conn.cursor()
+    receipt_info = None
 
     try:
         # 1. Check if this doctor + date + time is already booked
@@ -242,24 +380,47 @@ def create_booking(booking: Booking):
         )
         appointment_id = cursor.lastrowid
 
-        # 4. Record payment entry if payment info was included
+        payment_id = None
+        paid_timestamp = datetime.now().isoformat(timespec="seconds") if is_paid else None
+
+        # 4. Record payment entry & auto-generate PDF receipt if paid online
         if is_paid or (booking.amount and booking.amount > 0):
             cursor.execute(
                 """
                 INSERT INTO payments (
-                    appointment_id, patient_id, amount, method, transaction_ref, status, paid_at
+                    appointment_id, patient_id, item_type, item_name,
+                    amount, method, transaction_ref, status, paid_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     appointment_id,
                     patient_id,
+                    "treatment",
+                    booking.service,
                     booking.amount or 0.0,
                     booking.payment_method or "Online",
                     booking.transaction_ref or "",
                     pay_status,
-                    datetime.now().isoformat(timespec="seconds") if is_paid else None
+                    paid_timestamp
                 )
+            )
+            payment_id = cursor.lastrowid
+
+        if is_paid:
+            receipt_info = _issue_receipt_record(
+                cursor,
+                patient_id=patient_id,
+                amount=booking.amount or 0.0,
+                method=booking.payment_method or "Online",
+                transaction_ref=booking.transaction_ref or "",
+                diagnosis=booking.diagnosis or "",
+                item_type="treatment",
+                item_name=booking.service,
+                service=booking.service,
+                appointment_id=appointment_id,
+                payment_id=payment_id,
+                category_override=booking.receipt_category,
             )
 
         conn.commit()
@@ -279,16 +440,20 @@ def create_booking(booking: Booking):
         "member_code": member_code,
         "is_new_member": is_new_member,
         "status": appt_status,
-        "payment_status": pay_status
+        "payment_status": pay_status,
+        "receipt": receipt_info,
     }
 
 @app.post("/payment/confirm")
 def confirm_payment(data: PaymentConfirm):
-    """Marks an appointment as Paid & Confirmed and logs the transaction."""
+    """Marks an appointment as Paid & Confirmed, logs payment, and generates a PDF receipt."""
     conn = get_connection()
     cursor = conn.cursor()
 
-    cursor.execute("SELECT id, patient_id FROM appointments WHERE id = ?", (data.appointment_id,))
+    cursor.execute(
+        "SELECT id, patient_id, service FROM appointments WHERE id = ?",
+        (data.appointment_id,)
+    )
     appt = cursor.fetchone()
     if not appt:
         conn.close()
@@ -308,15 +473,165 @@ def confirm_payment(data: PaymentConfirm):
 
     cursor.execute(
         """
-        INSERT INTO payments (appointment_id, patient_id, amount, method, transaction_ref, status, paid_at)
-        VALUES (?, ?, ?, ?, ?, 'Paid', ?)
+        INSERT INTO payments (
+            appointment_id, patient_id, item_type, item_name,
+            amount, method, transaction_ref, status, paid_at
+        )
+        VALUES (?, ?, 'treatment', ?, ?, ?, ?, 'Paid', ?)
         """,
-        (data.appointment_id, appt["patient_id"], data.amount, data.method, data.transaction_ref, now_iso)
+        (
+            data.appointment_id,
+            appt["patient_id"],
+            appt["service"] or "",
+            data.amount,
+            data.method,
+            data.transaction_ref,
+            now_iso,
+        )
+    )
+    payment_id = cursor.lastrowid
+
+    receipt_info = _issue_receipt_record(
+        cursor,
+        patient_id=appt["patient_id"],
+        amount=data.amount,
+        method=data.method,
+        transaction_ref=data.transaction_ref,
+        diagnosis=data.diagnosis or "",
+        item_type="treatment",
+        item_name=appt["service"] or "",
+        service=appt["service"] or "",
+        appointment_id=data.appointment_id,
+        payment_id=payment_id,
+        category_override=data.receipt_category,
     )
 
     conn.commit()
     conn.close()
-    return {"message": "Payment confirmed", "appointment_id": data.appointment_id}
+
+    return {
+        "message": "Payment confirmed and receipt generated",
+        "appointment_id": data.appointment_id,
+        "payment_id": payment_id,
+        "receipt": receipt_info,
+    }
+
+@app.post("/payment/record")
+def record_payment_and_receipt(data: DirectPaymentCreate):
+    """Records a payment for a treatment, package, or product and auto-generates a PDF receipt."""
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT id FROM patients WHERE id = ?", (data.patient_id,))
+    if not cursor.fetchone():
+        conn.close()
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+
+    cursor.execute(
+        """
+        INSERT INTO payments (
+            appointment_id, patient_id, item_type, item_name,
+            amount, method, transaction_ref, status, paid_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'Paid', ?)
+        """,
+        (
+            data.appointment_id,
+            data.patient_id,
+            data.item_type,
+            data.item_name,
+            data.amount,
+            data.method,
+            data.transaction_ref or "",
+            now_iso,
+        )
+    )
+    payment_id = cursor.lastrowid
+
+    if data.appointment_id:
+        cursor.execute(
+            """
+            UPDATE appointments
+            SET payment_status = 'Paid',
+                status = CASE WHEN status = 'Pending' THEN 'Confirmed' ELSE status END
+            WHERE id = ?
+            """,
+            (data.appointment_id,)
+        )
+
+    receipt_info = _issue_receipt_record(
+        cursor,
+        patient_id=data.patient_id,
+        amount=data.amount,
+        method=data.method,
+        transaction_ref=data.transaction_ref or "",
+        diagnosis=data.diagnosis or "",
+        item_type=data.item_type,
+        item_name=data.item_name,
+        service=data.service or "",
+        appointment_id=data.appointment_id,
+        payment_id=payment_id,
+        category_override=data.receipt_category,
+    )
+
+    conn.commit()
+    conn.close()
+
+    return {
+        "message": "Payment recorded and receipt generated",
+        "payment_id": payment_id,
+        "receipt": receipt_info,
+    }
+
+@app.get("/receipt/{receipt_id}/download")
+def download_receipt(receipt_id: int):
+    """Downloads the generated portable PDF receipt."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT receipt_no, file_path FROM receipts WHERE id = ?", (receipt_id,))
+    row = cursor.fetchone()
+    conn.close()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Receipt not found")
+
+    full_path = (RECEIPTS_DIR / row["file_path"]).resolve()
+    if not str(full_path).startswith(str(RECEIPTS_DIR.resolve())) or not full_path.exists():
+        raise HTTPException(status_code=404, detail="Receipt PDF file not found on disk")
+
+    return FileResponse(
+        path=str(full_path),
+        media_type="application/pdf",
+        filename=f"{row['receipt_no']}.pdf",
+    )
+
+@app.get("/receipts/{patient_id}")
+def get_patient_receipts(patient_id: int):
+    """Lists all PDF receipts issued for a member."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT id, receipt_no, appointment_id, payment_id, item_type, item_name,
+               amount, currency, method, transaction_ref, diagnosis, issued_at
+        FROM receipts
+        WHERE patient_id = ?
+        ORDER BY id DESC
+        """,
+        (patient_id,)
+    )
+    rows = cursor.fetchall()
+    conn.close()
+
+    return [
+        {
+            **dict(r),
+            "download_url": f"/receipt/{r['id']}/download",
+        }
+        for r in rows
+    ]
 
 @app.get("/calendar")
 def get_calendar_events(
@@ -493,7 +808,7 @@ def get_patients(q: Optional[str] = None):
 
 @app.get("/patient/{patient_id}")
 def get_patient(patient_id: int):
-    """Full digital member profile including appointments, treatments, follow-ups, packages, and payments."""
+    """Full digital member profile including appointments, treatments, follow-ups, packages, payments, and receipts."""
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -566,14 +881,45 @@ def get_patient(patient_id: int):
 
     cursor.execute(
         """
-        SELECT id, appointment_id, amount, currency, method, transaction_ref, status, paid_at
-        FROM payments
+        SELECT
+            pay.id,
+            pay.appointment_id,
+            pay.item_type,
+            pay.item_name,
+            pay.amount,
+            pay.currency,
+            pay.method,
+            pay.transaction_ref,
+            pay.status,
+            pay.paid_at,
+            pay.created_at,
+            a.service AS appointment_service,
+            a.appointment_date,
+            r.id AS receipt_id,
+            r.receipt_no
+        FROM payments pay
+        LEFT JOIN appointments a ON pay.appointment_id = a.id
+        LEFT JOIN receipts r
+          ON r.payment_id = pay.id
+          OR (r.payment_id IS NULL AND r.appointment_id IS NOT NULL AND r.appointment_id = pay.appointment_id)
+        WHERE pay.patient_id = ?
+        ORDER BY pay.id DESC
+        """,
+        (patient_id,)
+    )
+    payments = cursor.fetchall()
+
+    cursor.execute(
+        """
+        SELECT id, receipt_no, appointment_id, payment_id, item_type, item_name,
+               amount, currency, method, transaction_ref, diagnosis, issued_at
+        FROM receipts
         WHERE patient_id = ?
         ORDER BY id DESC
         """,
         (patient_id,)
     )
-    payments = cursor.fetchall()
+    receipts = cursor.fetchall()
 
     conn.close()
 
@@ -617,7 +963,20 @@ def get_patient(patient_id: int):
             }
             for p in packages
         ],
-        "payments": [dict(pay) for pay in payments]
+        "payments": [
+            {
+                **dict(pay),
+                "download_url": f"/receipt/{pay['receipt_id']}/download" if pay["receipt_id"] else None,
+            }
+            for pay in payments
+        ],
+        "receipts": [
+            {
+                **dict(r),
+                "download_url": f"/receipt/{r['id']}/download",
+            }
+            for r in receipts
+        ],
     }
 
 @app.put("/patient/{patient_id}")

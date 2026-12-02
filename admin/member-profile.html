@@ -67,6 +67,51 @@
       <div id="history">Loading...</div>
     </section>
 
+    <!-- Section 2B: Payment & Receipt Records -->
+    <section>
+      <h2>付款及電子收據記錄 (Payments & Receipts)</h2>
+      <div id="payment-history">Loading...</div>
+
+      <h3>新增收款並自動產生收據 (治療 / 套餐 / 健康產品)</h3>
+      <label for="pay-item-type">項目類別</label>
+      <select id="pay-item-type">
+        <option value="treatment">治療項目 (Treatment)</option>
+        <option value="package">會員套餐 (Package)</option>
+        <option value="product">健康產品 (Health Product)</option>
+      </select>
+
+      <label for="pay-item-name">項目名稱</label>
+      <input id="pay-item-name" placeholder="例如：物理治療 / 10次脊柱矯正套餐 / 護腰帶">
+
+      <label for="pay-receipt-category">收據勾選類別</label>
+      <select id="pay-receipt-category">
+        <option value="physio">物理治療 (Physiotherapy)</option>
+        <option value="chiro">脊椎治療 (Chiropractic)</option>
+        <option value="tcm">中醫全科治療 (TCM Treatment)</option>
+        <option value="product">健康產品 (Health Product)</option>
+      </select>
+
+      <label for="pay-amount">金額 (HK$)</label>
+      <input id="pay-amount" type="number" step="0.01" placeholder="例如：700">
+
+      <label for="pay-method">付款方式</label>
+      <select id="pay-method">
+        <option value="Online (Stripe / Card)">網上付款 (Online Card)</option>
+        <option value="FPS (轉數快)">轉數快 (FPS)</option>
+        <option value="PayMe">PayMe</option>
+        <option value="AlipayHK / WeChat Pay">AlipayHK / WeChat Pay</option>
+        <option value="Cash (現金)">現金 (Cash)</option>
+      </select>
+
+      <label for="pay-ref">交易編號（選填）</label>
+      <input id="pay-ref" placeholder="例如：TXN-123456">
+
+      <label for="pay-diagnosis">診斷 / 備註（顯示於收據）</label>
+      <input id="pay-diagnosis" placeholder="選填">
+
+      <button id="create-payment-receipt" type="button">確認收款並產生 PDF 收據</button>
+    </section>
+
     <!-- Section 3: Customer Follow-ups & Recovery Progress -->
     <section>
       <h2>客戶回訪與進度跟進</h2>

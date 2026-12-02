@@ -71,12 +71,14 @@ def create_tables():
     )
     """)
 
-    # 3. Online Payments Audit Log
+    # 3. Online & Clinic Payments Audit Log
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS payments (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         appointment_id INTEGER,
         patient_id INTEGER NOT NULL,
+        item_type TEXT DEFAULT 'treatment',
+        item_name TEXT DEFAULT '',
         amount REAL NOT NULL DEFAULT 0,
         currency TEXT DEFAULT 'HKD',
         method TEXT DEFAULT 'Online',
@@ -89,7 +91,30 @@ def create_tables():
     )
     """)
 
-    # 4. Treatment Records & Clinical Progress
+    # 4. Portable PDF Receipts
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS receipts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        receipt_no TEXT UNIQUE NOT NULL,
+        appointment_id INTEGER,
+        payment_id INTEGER,
+        patient_id INTEGER NOT NULL,
+        item_type TEXT DEFAULT 'treatment',
+        item_name TEXT DEFAULT '',
+        amount REAL NOT NULL DEFAULT 0,
+        currency TEXT DEFAULT 'HKD',
+        method TEXT DEFAULT 'Online',
+        transaction_ref TEXT,
+        diagnosis TEXT DEFAULT '',
+        file_path TEXT NOT NULL,
+        issued_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(appointment_id) REFERENCES appointments(id) ON DELETE SET NULL,
+        FOREIGN KEY(payment_id) REFERENCES payments(id) ON DELETE SET NULL,
+        FOREIGN KEY(patient_id) REFERENCES patients(id) ON DELETE CASCADE
+    )
+    """)
+
+    # 5. Treatment Records & Clinical Progress
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS treatment_records (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -107,7 +132,7 @@ def create_tables():
     )
     """)
 
-    # 5. Follow-Ups & Recovery Tracking
+    # 6. Follow-Ups & Recovery Tracking
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS followups (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -122,7 +147,7 @@ def create_tables():
     )
     """)
 
-    # 6. Service Packages Catalog
+    # 7. Service Packages Catalog
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS packages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -133,7 +158,7 @@ def create_tables():
     )
     """)
 
-    # 7. Patient Purchased Packages
+    # 8. Patient Purchased Packages
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS patient_packages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -161,6 +186,13 @@ def create_tables():
     _ensure_column(cursor, "appointments", "notes", "TEXT")
     _ensure_column(cursor, "appointments", "created_at", "TEXT DEFAULT CURRENT_TIMESTAMP")
 
+    _ensure_column(cursor, "payments", "item_type", "TEXT DEFAULT 'treatment'")
+    _ensure_column(cursor, "payments", "item_name", "TEXT DEFAULT ''")
+
+    _ensure_column(cursor, "receipts", "payment_id", "INTEGER")
+    _ensure_column(cursor, "receipts", "item_type", "TEXT DEFAULT 'treatment'")
+    _ensure_column(cursor, "receipts", "item_name", "TEXT DEFAULT ''")
+
     _ensure_column(cursor, "treatment_records", "appointment_id", "INTEGER")
     _ensure_column(cursor, "treatment_records", "doctor", "TEXT")
     _ensure_column(cursor, "treatment_records", "pain_score", "INTEGER")
@@ -173,7 +205,9 @@ def create_tables():
     _ensure_column(cursor, "patient_packages", "expiry_date", "TEXT")
 
     # Backfill normalized phones for existing patients
-    cursor.execute("SELECT id, phone FROM patients WHERE phone IS NOT NULL AND (phone_normalized IS NULL OR phone_normalized = '')")
+    cursor.execute(
+        "SELECT id, phone FROM patients WHERE phone IS NOT NULL AND (phone_normalized IS NULL OR phone_normalized = '')"
+    )
     for row in cursor.fetchall():
         cursor.execute(
             "UPDATE patients SET phone_normalized = ? WHERE id = ?",
@@ -183,6 +217,8 @@ def create_tables():
     # Helpful indexes for calendar, profile lookups, and duplicate slot prevention
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_patients_phone_norm ON patients(phone_normalized)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_appointments_date_doctor ON appointments(appointment_date, doctor)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_payments_patient_id ON payments(patient_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_receipts_patient_id ON receipts(patient_id)")
     cursor.execute("""
     CREATE UNIQUE INDEX IF NOT EXISTS uq_active_appointment_slot
     ON appointments (doctor, appointment_date, appointment_time)

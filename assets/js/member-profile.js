@@ -18,6 +18,12 @@ const DOCTOR_LABELS = {
   wong_yat_ki: "王溢琪 醫師",
 };
 
+const ITEM_TYPE_LABELS = {
+  treatment: "治療項目 (Treatment)",
+  package: "會員套餐 (Package)",
+  product: "健康產品 (Health Product)",
+};
+
 function getPatientId() {
   const params = new URLSearchParams(window.location.search);
   return params.get("id");
@@ -31,7 +37,44 @@ function setTodayDefaults() {
   if (treatmentDate && !treatmentDate.value) treatmentDate.value = today;
 }
 
-// 1. Load Profile Details & Appointments History
+function renderPaymentHistory(payments) {
+  const payBox = document.getElementById("payment-history");
+  if (!payBox) return;
+
+  if (!payments || payments.length === 0) {
+    payBox.innerHTML = "<p>暫無付款及收據記錄</p>";
+    return;
+  }
+
+  let html = "";
+  payments.forEach((p) => {
+    const typeLabel = ITEM_TYPE_LABELS[p.item_type] || p.item_type || "治療項目 (Treatment)";
+    const resolvedName =
+      p.item_name ||
+      (p.appointment_service ? (SERVICE_LABELS[p.appointment_service] || p.appointment_service) : "-");
+    const payDate = (p.paid_at || p.created_at || p.appointment_date || "-").replace("T", " ");
+    const receiptBtn = p.download_url
+      ? `<a href="${p.download_url}" target="_blank" download class="btn-receipt" style="display:inline-block; margin-top:6px; padding:6px 12px; background:#2b7a78; color:#fff; text-decoration:none; border-radius:4px;">下載收據 (${p.receipt_no || "PDF"})</a>`
+      : `<span style="color:#888;">尚未產生收據</span>`;
+
+    html += `
+      <div class="payment-record-card">
+        <p><strong>項目類別:</strong> ${typeLabel}</p>
+        <p><strong>項目明細:</strong> ${resolvedName}</p>
+        <p><strong>金額:</strong> ${p.currency || "HKD"} $${Number(p.amount || 0).toLocaleString()}</p>
+        <p><strong>付款日期:</strong> ${payDate}</p>
+        <p><strong>付款方式:</strong> ${p.method || "-"}${p.transaction_ref ? ` (${p.transaction_ref})` : ""}</p>
+        <p><strong>狀態:</strong> ${p.status || "-"}</p>
+        ${receiptBtn}
+        <hr>
+      </div>
+    `;
+  });
+
+  payBox.innerHTML = html;
+}
+
+// 1. Load Profile Details, Appointments History & Payment/Receipt History
 async function loadProfile() {
   const id = getPatientId();
   if (!id) return;
@@ -82,6 +125,8 @@ async function loadProfile() {
     } else {
       history.innerHTML = "<p>暫無預約紀錄</p>";
     }
+
+    renderPaymentHistory(data.payments);
   } catch (error) {
     console.error("Error in loadProfile:", error);
   }
@@ -255,6 +300,50 @@ if (saveProfileBtn) {
       alert("會員資料已更新");
     } catch (error) {
       alert("更新失敗：" + error.message);
+    }
+  };
+}
+
+// Record Payment & Auto-Generate PDF Receipt
+const createPayBtn = document.getElementById("create-payment-receipt");
+if (createPayBtn) {
+  createPayBtn.onclick = async function () {
+    const id = getPatientId();
+    if (!id) return alert("無效的會員 ID");
+
+    const itemName = document.getElementById("pay-item-name").value.trim();
+    const amount = parseFloat(document.getElementById("pay-amount").value);
+
+    if (!itemName || isNaN(amount) || amount <= 0) {
+      return alert("請輸入項目名稱及有效金額");
+    }
+
+    try {
+      const res = await fetch(`${API}/payment/record`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patient_id: Number(id),
+          item_type: document.getElementById("pay-item-type").value,
+          item_name: itemName,
+          receipt_category: document.getElementById("pay-receipt-category").value,
+          amount: amount,
+          method: document.getElementById("pay-method").value,
+          transaction_ref: document.getElementById("pay-ref").value.trim(),
+          diagnosis: document.getElementById("pay-diagnosis").value.trim(),
+        }),
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const result = await res.json();
+
+      alert(`收據已產生：${result.receipt?.receipt_no || ""}`);
+      if (result.receipt && result.receipt.download_url) {
+        window.open(result.receipt.download_url, "_blank");
+      }
+      location.reload();
+    } catch (error) {
+      alert("產生收據失敗：" + error.message);
     }
   };
 }

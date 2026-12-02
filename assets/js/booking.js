@@ -4,6 +4,19 @@ const API_BASE_URL = window.location.origin.startsWith("http")
     ? window.location.origin
     : "https://lohasmedical.synology.me";
 
+// Default consultation fee (HK$) per service (adjust prices as needed)
+const SERVICE_DEFAULT_PRICES = {
+    pain_rehabilitation: 700,
+    spinal_correction: 700,
+    postpartum_recovery: 700,
+    posture_adjustment: 700,
+    foot_treatment: 700,
+    chinese_orthopedics: 500,
+    psychological_consultation: 800,
+    nutrition: 600,
+    online_consultation: 400
+};
+
 document.addEventListener("DOMContentLoaded", () => {
     const dateInput = document.getElementById("appointment-date");
     if (dateInput) {
@@ -12,6 +25,27 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // Refresh booked slots when user picks or types a date
         dateInput.addEventListener("change", updateAvailableSlots);
+    }
+
+    // Auto-fill fee when service changes
+    const serviceSelect = document.getElementById("service");
+    const amountInput = document.getElementById("payment-amount");
+    if (serviceSelect && amountInput) {
+        serviceSelect.addEventListener("change", () => {
+            const defaultPrice = SERVICE_DEFAULT_PRICES[serviceSelect.value];
+            if (defaultPrice !== undefined) {
+                amountInput.value = defaultPrice;
+            }
+        });
+    }
+
+    // Toggle online payment fields visibility based on checkbox
+    const payNowCheckbox = document.getElementById("pay-now-checkbox");
+    const paymentFields = document.getElementById("online-payment-fields");
+    if (payNowCheckbox && paymentFields) {
+        payNowCheckbox.addEventListener("change", () => {
+            paymentFields.style.display = payNowCheckbox.checked ? "block" : "none";
+        });
     }
 
     // Generate initial 30-minute interval time slot buttons (09:00 - 18:00)
@@ -29,18 +63,13 @@ document.addEventListener("DOMContentLoaded", () => {
  * Triggered when a doctor button card is clicked
  */
 function selectDoctor(doctorId, element) {
-    // Remove 'selected' state from all doctor buttons
     document.querySelectorAll(".doctor-card-btn").forEach(btn => {
         btn.classList.remove("selected");
     });
 
-    // Highlight the clicked button
     element.classList.add("selected");
-
-    // Store doctor ID in hidden input field
     document.getElementById("selected-doctor").value = doctorId;
 
-    // Fetch booked slots for the newly selected doctor
     updateAvailableSlots();
 }
 
@@ -51,10 +80,8 @@ async function updateAvailableSlots() {
     const doctorId = document.getElementById("selected-doctor").value;
     const appointmentDate = document.getElementById("appointment-date").value;
 
-    // Clear any previously selected time whenever doctor or date changes
     document.getElementById("appointment-time").value = "";
 
-    // Wait until both doctor and date are chosen before querying the database
     if (!doctorId || !appointmentDate) {
         generateTimeSlots("09:00", "18:00", 30, []);
         return;
@@ -85,7 +112,7 @@ function generateTimeSlots(startStr, endStr, intervalMinutes, bookedTimes = []) 
     const container = document.getElementById("time-slots-container");
     if (!container) return;
 
-    container.innerHTML = ""; // Clear existing slots
+    container.innerHTML = "";
     const bookedSet = new Set(bookedTimes);
 
     const [startHour, startMin] = startStr.split(":").map(Number);
@@ -98,7 +125,7 @@ function generateTimeSlots(startStr, endStr, intervalMinutes, bookedTimes = []) 
     end.setHours(endHour, endMin, 0, 0);
 
     while (current < end) {
-        const timeString = current.toTimeString().substring(0, 5); // Format "HH:MM"
+        const timeString = current.toTimeString().substring(0, 5);
         const isBooked = bookedSet.has(timeString);
 
         const button = document.createElement("button");
@@ -107,12 +134,10 @@ function generateTimeSlots(startStr, endStr, intervalMinutes, bookedTimes = []) 
         button.innerText = timeString;
 
         if (isBooked) {
-            // Gray out and prevent clicking
             button.disabled = true;
             button.classList.add("booked");
             button.title = "此時段已被預約 (Already Booked)";
         } else {
-            // Click event for selecting an available time slot
             button.onclick = function () {
                 document.querySelectorAll(".time-slot-btn").forEach(btn => btn.classList.remove("selected"));
                 button.classList.add("selected");
@@ -121,14 +146,67 @@ function generateTimeSlots(startStr, endStr, intervalMinutes, bookedTimes = []) 
         }
 
         container.appendChild(button);
-
-        // Advance time by 30 minutes
         current.setMinutes(current.getMinutes() + intervalMinutes);
     }
 }
 
 /**
- * Form Submit Handler with Fetch API
+ * Triggers automatic browser download of the generated PDF receipt
+ */
+function triggerReceiptDownload(downloadUrl, filename) {
+    const a = document.createElement("a");
+    a.href = downloadUrl;
+    a.setAttribute("download", filename);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+}
+
+/**
+ * Renders confirmation summary + PDF receipt download button
+ */
+function renderBookingConfirmation(result) {
+    const resultBox = document.getElementById("booking-result");
+    if (!resultBox) return;
+
+    const hasReceipt = result.receipt && result.receipt.download_url;
+    const receiptNo = hasReceipt ? result.receipt.receipt_no : "";
+    const downloadUrl = hasReceipt ? `${API_BASE_URL}${result.receipt.download_url}` : "";
+
+    resultBox.innerHTML = `
+        <div style="padding: 16px; border: 2px solid #2b7a78; border-radius: 8px; background: #f4fbfa;">
+            <h3 style="margin-top: 0; color: #2b7a78;">預約成功！ (Booking Confirmed)</h3>
+            <p><strong>會員編號 (Member ID):</strong> ${result.member_code || "-"}</p>
+            <p><strong>預約編號 (Appointment ID):</strong> #${result.appointment_id}</p>
+            <p><strong>預約狀態 (Status):</strong> ${result.status}</p>
+            <p><strong>付款狀態 (Payment):</strong> ${result.payment_status}</p>
+            ${
+                hasReceipt
+                    ? `
+                        <p><strong>電子收據編號 (Receipt No.):</strong> ${receiptNo}</p>
+                        <a
+                            href="${downloadUrl}"
+                            download="${receiptNo}.pdf"
+                            target="_blank"
+                            style="display: inline-block; margin-top: 10px; padding: 10px 18px; background: #2b7a78; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;"
+                        >
+                            下載電子收據 PDF (Download Receipt)
+                        </a>
+                    `
+                    : `<p>您已選擇到診付款，完成付款後可於診所或會員資料下載電子收據。</p>`
+            }
+        </div>
+    `;
+
+    resultBox.scrollIntoView({ behavior: "smooth" });
+
+    if (hasReceipt) {
+        triggerReceiptDownload(downloadUrl, `${receiptNo}.pdf`);
+    }
+}
+
+/**
+ * Form Submit Handler with Fetch API + Auto PDF Receipt
  */
 async function handleBookingSubmit(event) {
     event.preventDefault();
@@ -137,7 +215,6 @@ async function handleBookingSubmit(event) {
     const selectedDate = document.getElementById("appointment-date").value;
     const selectedTime = document.getElementById("appointment-time").value;
 
-    // Validation checks
     if (!selectedDoctor) {
         alert("請選擇醫生 (Please select a doctor)");
         return;
@@ -153,15 +230,34 @@ async function handleBookingSubmit(event) {
         return;
     }
 
-    // Build payload matching backend requirements
+    const payNow = document.getElementById("pay-now-checkbox")?.checked ?? false;
+    const amountVal = parseFloat(document.getElementById("payment-amount")?.value || "0");
+    const methodVal = document.getElementById("payment-method")?.value || "Online";
+    const refVal = document.getElementById("transaction-ref")?.value.trim() || "";
+
+    if (payNow && (isNaN(amountVal) || amountVal <= 0)) {
+        alert("請輸入有效付款金額 (Please enter a valid payment amount)");
+        return;
+    }
+
+    const submitBtn = document.getElementById("submit-booking-btn");
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "處理中 (Processing)...";
+    }
+
     const booking = {
-        name: document.getElementById("name").value,
-        phone: document.getElementById("phone").value,
-        email: document.getElementById("email").value,
+        name: document.getElementById("name").value.trim(),
+        phone: document.getElementById("phone").value.trim(),
+        email: document.getElementById("email").value.trim(),
         service: document.getElementById("service").value,
         doctor: selectedDoctor,
         appointment_date: selectedDate,
-        appointment_time: selectedTime
+        appointment_time: selectedTime,
+        payment_status: payNow ? "Paid" : "Unpaid",
+        amount: payNow ? amountVal : 0,
+        payment_method: payNow ? methodVal : "",
+        transaction_ref: payNow ? refVal : ""
     };
 
     try {
@@ -173,29 +269,38 @@ async function handleBookingSubmit(event) {
             body: JSON.stringify(booking)
         });
 
-        // Handle duplicate booking if someone else booked the slot just before submit
         if (response.status === 409) {
             alert("此時段剛剛已被預約，請選擇其他時段。(This time slot was just booked. Please select another slot.)");
-            await updateAvailableSlots(); // Refresh grayed-out buttons immediately
+            await updateAvailableSlots();
             return;
         }
 
         if (!response.ok) {
-            throw new Error(`HTTP error! Status: ${response.status}`);
+            const errData = await response.json().catch(() => ({}));
+            throw new Error(errData.detail || `HTTP error! Status: ${response.status}`);
         }
 
         const result = await response.json();
-        alert(result.message || "預約成功！ (Booking Successful!)");
+
+        // Render confirmation card + trigger instant PDF receipt download
+        renderBookingConfirmation(result);
 
         // Reset form state on success
         document.getElementById("booking-form").reset();
         document.querySelectorAll(".selected").forEach(el => el.classList.remove("selected"));
         document.getElementById("selected-doctor").value = "";
         document.getElementById("appointment-time").value = "";
+        const paymentFields = document.getElementById("online-payment-fields");
+        if (paymentFields) paymentFields.style.display = "block";
         generateTimeSlots("09:00", "18:00", 30, []);
 
     } catch (error) {
         console.error("Booking error:", error);
         alert("預約提交失敗，請稍後再試。 (Booking submission failed. Please try again.)");
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "提交預約";
+        }
     }
 }

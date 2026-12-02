@@ -17,13 +17,23 @@
     <p>會員管理</p>
   </header>
 
-  <main>
-    <h2>會員管理</h2>
+  <nav>
+    <a href="/admin/dashboard.html">Dashboard</a>
+    <a href="/admin/calendar.html">Calendar</a>
+    <a href="/admin/patients.html">Members</a>
+    <a href="/pages/booking.html">Public Booking</a>
+  </nav>
 
-    <input 
-      id="search-member" 
-      type="text" 
-      placeholder="搜尋姓名或電話..." 
+  <main>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px;">
+      <h2 style="margin: 0;">會員管理</h2>
+      <span id="member-count" style="font-size: 0.95rem; color: #555;"></span>
+    </div>
+
+    <input
+      id="search-member"
+      type="text"
+      placeholder="搜尋姓名、電話或會員編號 (LM-2026-...)..."
       autocomplete="off"
     >
 
