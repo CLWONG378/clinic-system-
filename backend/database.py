@@ -178,14 +178,14 @@ def create_tables():
     _ensure_column(cursor, "patients", "member_code", "TEXT")
     _ensure_column(cursor, "patients", "phone_normalized", "TEXT")
     _ensure_column(cursor, "patients", "medical_history", "TEXT")
-    _ensure_column(cursor, "patients", "created_at", "TEXT DEFAULT CURRENT_TIMESTAMP")
+    _ensure_column(cursor, "patients", "created_at", "TEXT")
 
     _ensure_column(cursor, "appointments", "doctor", "TEXT DEFAULT ''")
     _ensure_column(cursor, "appointments", "duration_mins", "INTEGER DEFAULT 30")
     _ensure_column(cursor, "appointments", "payment_status", "TEXT DEFAULT 'Unpaid'")
     _ensure_column(cursor, "appointments", "source", "TEXT DEFAULT 'web'")
     _ensure_column(cursor, "appointments", "notes", "TEXT")
-    _ensure_column(cursor, "appointments", "created_at", "TEXT DEFAULT CURRENT_TIMESTAMP")
+    _ensure_column(cursor, "appointments", "created_at", "TEXT")
 
     _ensure_column(cursor, "payments", "item_type", "TEXT DEFAULT 'treatment'")
     _ensure_column(cursor, "payments", "item_name", "TEXT DEFAULT ''")
@@ -197,11 +197,11 @@ def create_tables():
     _ensure_column(cursor, "treatment_records", "appointment_id", "INTEGER")
     _ensure_column(cursor, "treatment_records", "doctor", "TEXT")
     _ensure_column(cursor, "treatment_records", "pain_score", "INTEGER")
-    _ensure_column(cursor, "treatment_records", "created_at", "TEXT DEFAULT CURRENT_TIMESTAMP")
+    _ensure_column(cursor, "treatment_records", "created_at", "TEXT")
 
     _ensure_column(cursor, "followups", "next_followup_date", "TEXT")
     _ensure_column(cursor, "followups", "progress_rating", "TEXT")
-    _ensure_column(cursor, "followups", "created_at", "TEXT DEFAULT CURRENT_TIMESTAMP")
+    _ensure_column(cursor, "followups", "created_at", "TEXT")
 
     _ensure_column(cursor, "patient_packages", "expiry_date", "TEXT")
 
