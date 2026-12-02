@@ -4,8 +4,8 @@ const API_BASE_URL = window.location.origin.startsWith("http")
     ? window.location.origin
     : "https://lohasmedical.synology.me";
 
-// Default consultation fee (HK$) per service (adjust prices as needed)
-const SERVICE_DEFAULT_PRICES = {
+// Fixed consultation fee (HK$) per service
+const SERVICE_PRICES = {
     pain_rehabilitation: 700,
     spinal_correction: 700,
     postpartum_recovery: 700,
@@ -17,6 +17,25 @@ const SERVICE_DEFAULT_PRICES = {
     online_consultation: 400
 };
 
+/**
+ * Automatically updates the read-only fee display when a service is selected
+ */
+function updateSelectedServicePrice() {
+    const serviceSelect = document.getElementById("service");
+    const amountInput = document.getElementById("payment-amount");
+    const amountDisplay = document.getElementById("payment-amount-display");
+    if (!serviceSelect || !amountInput || !amountDisplay) return;
+
+    const price = SERVICE_PRICES[serviceSelect.value];
+    if (price !== undefined) {
+        amountInput.value = price;
+        amountDisplay.textContent = `HK$ ${price.toLocaleString()}`;
+    } else {
+        amountInput.value = 0;
+        amountDisplay.textContent = "請先選擇服務 (Please select a service)";
+    }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     const dateInput = document.getElementById("appointment-date");
     if (dateInput) {
@@ -27,16 +46,11 @@ document.addEventListener("DOMContentLoaded", () => {
         dateInput.addEventListener("change", updateAvailableSlots);
     }
 
-    // Auto-fill fee when service changes
+    // Auto-calculate fee whenever service selection changes
     const serviceSelect = document.getElementById("service");
-    const amountInput = document.getElementById("payment-amount");
-    if (serviceSelect && amountInput) {
-        serviceSelect.addEventListener("change", () => {
-            const defaultPrice = SERVICE_DEFAULT_PRICES[serviceSelect.value];
-            if (defaultPrice !== undefined) {
-                amountInput.value = defaultPrice;
-            }
-        });
+    if (serviceSelect) {
+        serviceSelect.addEventListener("change", updateSelectedServicePrice);
+        updateSelectedServicePrice();
     }
 
     // Toggle online payment fields visibility based on checkbox
@@ -206,14 +220,20 @@ function renderBookingConfirmation(result) {
 }
 
 /**
- * Form Submit Handler with Fetch API + Auto PDF Receipt
+ * Form Submit Handler with Fetch API + Auto Fee + Auto PDF Receipt
  */
 async function handleBookingSubmit(event) {
     event.preventDefault();
 
+    const selectedService = document.getElementById("service").value;
     const selectedDoctor = document.getElementById("selected-doctor").value;
     const selectedDate = document.getElementById("appointment-date").value;
     const selectedTime = document.getElementById("appointment-time").value;
+
+    if (!selectedService) {
+        alert("請選擇服務 (Please select a service)");
+        return;
+    }
 
     if (!selectedDoctor) {
         alert("請選擇醫生 (Please select a doctor)");
@@ -231,12 +251,11 @@ async function handleBookingSubmit(event) {
     }
 
     const payNow = document.getElementById("pay-now-checkbox")?.checked ?? false;
-    const amountVal = parseFloat(document.getElementById("payment-amount")?.value || "0");
+    const amountVal = SERVICE_PRICES[selectedService] ?? 0;
     const methodVal = document.getElementById("payment-method")?.value || "Online";
-    const refVal = document.getElementById("transaction-ref")?.value.trim() || "";
 
-    if (payNow && (isNaN(amountVal) || amountVal <= 0)) {
-        alert("請輸入有效付款金額 (Please enter a valid payment amount)");
+    if (payNow && amountVal <= 0) {
+        alert("請先選擇服務以計算診症金額 (Please select a service first)");
         return;
     }
 
@@ -250,14 +269,13 @@ async function handleBookingSubmit(event) {
         name: document.getElementById("name").value.trim(),
         phone: document.getElementById("phone").value.trim(),
         email: document.getElementById("email").value.trim(),
-        service: document.getElementById("service").value,
+        service: selectedService,
         doctor: selectedDoctor,
         appointment_date: selectedDate,
         appointment_time: selectedTime,
         payment_status: payNow ? "Paid" : "Unpaid",
         amount: payNow ? amountVal : 0,
-        payment_method: payNow ? methodVal : "",
-        transaction_ref: payNow ? refVal : ""
+        payment_method: payNow ? methodVal : ""
     };
 
     try {
@@ -292,6 +310,7 @@ async function handleBookingSubmit(event) {
         document.getElementById("appointment-time").value = "";
         const paymentFields = document.getElementById("online-payment-fields");
         if (paymentFields) paymentFields.style.display = "block";
+        updateSelectedServicePrice();
         generateTimeSlots("09:00", "18:00", 30, []);
 
     } catch (error) {

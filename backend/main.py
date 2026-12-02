@@ -47,6 +47,19 @@ app.add_middleware(
 # Initialize database tables and safe migrations on startup
 create_tables()
 
+# Authoritative service consultation fees (HK$)
+SERVICE_PRICES_HKD = {
+    "pain_rehabilitation": 700.0,
+    "spinal_correction": 700.0,
+    "postpartum_recovery": 700.0,
+    "posture_adjustment": 700.0,
+    "foot_treatment": 700.0,
+    "chinese_orthopedics": 500.0,
+    "psychological_consultation": 800.0,
+    "nutrition": 600.0,
+    "online_consultation": 400.0,
+}
+
 # --- Pydantic Data Models ---
 
 class Booking(BaseModel):
@@ -353,10 +366,15 @@ def create_booking(booking: Booking):
             cursor, booking.name, booking.phone, booking.email or ""
         )
 
-        # 3. Determine initial booking & payment status
+        # 3. Determine initial booking & payment status (server enforces service price)
         is_paid = (booking.payment_status or "").lower() == "paid"
         appt_status = "Confirmed" if is_paid else "Pending"
         pay_status = "Paid" if is_paid else "Unpaid"
+        resolved_amount = (
+            SERVICE_PRICES_HKD.get(booking.service, float(booking.amount or 0.0))
+            if is_paid
+            else 0.0
+        )
 
         cursor.execute(
             """
@@ -384,7 +402,7 @@ def create_booking(booking: Booking):
         paid_timestamp = datetime.now().isoformat(timespec="seconds") if is_paid else None
 
         # 4. Record payment entry & auto-generate PDF receipt if paid online
-        if is_paid or (booking.amount and booking.amount > 0):
+        if is_paid or resolved_amount > 0:
             cursor.execute(
                 """
                 INSERT INTO payments (
@@ -398,7 +416,7 @@ def create_booking(booking: Booking):
                     patient_id,
                     "treatment",
                     booking.service,
-                    booking.amount or 0.0,
+                    resolved_amount,
                     booking.payment_method or "Online",
                     booking.transaction_ref or "",
                     pay_status,
@@ -411,7 +429,7 @@ def create_booking(booking: Booking):
             receipt_info = _issue_receipt_record(
                 cursor,
                 patient_id=patient_id,
-                amount=booking.amount or 0.0,
+                amount=resolved_amount,
                 method=booking.payment_method or "Online",
                 transaction_ref=booking.transaction_ref or "",
                 diagnosis=booking.diagnosis or "",
@@ -441,6 +459,7 @@ def create_booking(booking: Booking):
         "is_new_member": is_new_member,
         "status": appt_status,
         "payment_status": pay_status,
+        "amount": resolved_amount,
         "receipt": receipt_info,
     }
 
