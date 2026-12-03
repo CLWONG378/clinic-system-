@@ -143,6 +143,7 @@ def _find_or_create_patient(cursor, name: str, phone: str, email: str) -> Tuple[
     """
     phone_norm = normalize_phone(phone)
     clean_email = (email or "").strip().lower()
+    clean_name = (name or "").strip()
 
     existing = None
     if phone_norm:
@@ -167,6 +168,11 @@ def _find_or_create_patient(cursor, name: str, phone: str, email: str) -> Tuple[
                 "UPDATE patients SET member_code = ? WHERE id = ?",
                 (member_code, patient_id)
             )
+        if clean_name:
+            cursor.execute(
+                "UPDATE patients SET name = ? WHERE id = ?",
+                (clean_name, patient_id)
+            )
         if clean_email:
             cursor.execute(
                 "UPDATE patients SET email = COALESCE(NULLIF(email, ''), ?) WHERE id = ?",
@@ -179,7 +185,7 @@ def _find_or_create_patient(cursor, name: str, phone: str, email: str) -> Tuple[
         INSERT INTO patients (name, phone, phone_normalized, email)
         VALUES (?, ?, ?, ?)
         """,
-        (name.strip(), phone.strip(), phone_norm, (email or "").strip())
+        (clean_name, phone.strip(), phone_norm, (email or "").strip())
     )
     patient_id = cursor.lastrowid
     member_code = _generate_member_code(patient_id)
@@ -207,7 +213,7 @@ def _issue_receipt_record(
     category_override: Optional[str] = None,
 ) -> dict:
     """
-    Generates a stamped PDF receipt from the Word template for a payment
+    Generates a stamped receipt from the Word template for a payment
     (treatment/appointment, package, or health product) and logs a portable
     relative path in the receipts table.
     """
@@ -274,8 +280,8 @@ def _issue_receipt_record(
         category_override=resolved_category,
     )
 
-    pdf_path = generate_receipt_pdf(context)
-    rel_path = str(pdf_path.relative_to(RECEIPTS_DIR))
+    receipt_path = generate_receipt_pdf(context)
+    rel_path = str(receipt_path.relative_to(RECEIPTS_DIR))
 
     cursor.execute(
         """
@@ -401,7 +407,7 @@ def create_booking(booking: Booking):
         payment_id = None
         paid_timestamp = datetime.now().isoformat(timespec="seconds") if is_paid else None
 
-        # 4. Record payment entry & auto-generate PDF receipt if paid online
+        # 4. Record payment entry & auto-generate receipt if paid online
         if is_paid or resolved_amount > 0:
             cursor.execute(
                 """
@@ -465,7 +471,7 @@ def create_booking(booking: Booking):
 
 @app.post("/payment/confirm")
 def confirm_payment(data: PaymentConfirm):
-    """Marks an appointment as Paid & Confirmed, logs payment, and generates a PDF receipt."""
+    """Marks an appointment as Paid & Confirmed, logs payment, and generates a receipt."""
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -537,7 +543,7 @@ def confirm_payment(data: PaymentConfirm):
 
 @app.post("/payment/record")
 def record_payment_and_receipt(data: DirectPaymentCreate):
-    """Records a payment for a treatment, package, or product and auto-generates a PDF receipt."""
+    """Records a payment for a treatment, package, or product and auto-generates a receipt."""
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -636,7 +642,7 @@ def download_receipt(receipt_id: int):
 
 @app.get("/receipts/{patient_id}")
 def get_patient_receipts(patient_id: int):
-    """Lists all PDF receipts issued for a member."""
+    """Lists all receipts issued for a member."""
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(

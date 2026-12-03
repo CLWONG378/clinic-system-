@@ -38,9 +38,12 @@ def format_hkd(amount: float) -> str:
 
 def resolve_receipt_category(service: str, category_override: Optional[str] = None) -> str:
     valid = {"tcm", "product", "physio", "chiro"}
-    if category_override and category_override in valid:
-        return category_override
-    return SERVICE_TO_RECEIPT_CATEGORY.get(service, "physio")
+    if category_override:
+        override_clean = category_override.strip().lower()
+        if override_clean in valid:
+            return override_clean
+    service_clean = (service or "").strip().lower()
+    return SERVICE_TO_RECEIPT_CATEGORY.get(service_clean, "physio")
 
 
 def build_receipt_context(
@@ -59,7 +62,7 @@ def build_receipt_context(
     formatted_amt = format_hkd(amount)
 
     return {
-        "patient_name": patient_name,
+        "patient_name": (patient_name or "").strip(),
         "issue_date": issue_date,
         "file_no": file_no,
         "receipt_no": receipt_no,
