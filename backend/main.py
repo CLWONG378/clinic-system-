@@ -814,6 +814,75 @@ def update_appointment(appointment_id: int, status: str = Body(...)):
     conn.close()
     return {"message": "Status updated"}
 
+@app.get("/member/bookings")
+def get_member_bookings(
+    phone: Optional[str] = None,
+    email: Optional[str] = None,
+    member_code: Optional[str] = None,
+):
+    """Finds a client member by normalized phone, email, or member code and returns their bookings."""
+    phone_norm = normalize_phone(phone or "")
+    clean_email = (email or "").strip().lower()
+    clean_code = (member_code or "").strip().upper()
+
+    if not phone_norm and not clean_email and not clean_code:
+        raise HTTPException(
+            status_code=400,
+            detail="請輸入電話號碼或電郵 (Please provide phone, email, or member_code)",
+        )
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    patient = None
+    if phone_norm:
+        cursor.execute(
+            "SELECT id, member_code, name, phone, email FROM patients WHERE phone_normalized = ? LIMIT 1",
+            (phone_norm,),
+        )
+        patient = cursor.fetchone()
+
+    if not patient and clean_email:
+        cursor.execute(
+            "SELECT id, member_code, name, phone, email FROM patients WHERE LOWER(email) = ? LIMIT 1",
+            (clean_email,),
+        )
+        patient = cursor.fetchone()
+
+    if not patient and clean_code:
+        cursor.execute(
+            "SELECT id, member_code, name, phone, email FROM patients WHERE UPPER(member_code) = ? LIMIT 1",
+            (clean_code,),
+        )
+        patient = cursor.fetchone()
+
+    if not patient:
+        conn.close()
+        raise HTTPException(status_code=404, detail="找不到會員記錄 (Member not found)")
+
+    cursor.execute(
+        """
+        SELECT id, service, doctor, appointment_date, appointment_time, status, payment_status, notes
+        FROM appointments
+        WHERE patient_id = ?
+        ORDER BY appointment_date DESC, appointment_time DESC
+        """,
+        (patient["id"],),
+    )
+    appointments = [dict(row) for row in cursor.fetchall()]
+    conn.close()
+
+    return {
+        "member": {
+            "id": patient["id"],
+            "member_code": patient["member_code"],
+            "name": patient["name"],
+            "phone": patient["phone"],
+            "email": patient["email"],
+        },
+        "appointments": appointments,
+    }
+
 @app.get("/patients")
 def get_patients(q: Optional[str] = None):
     """Lists all members, with optional search by name, phone, or member_code."""
