@@ -9,6 +9,7 @@ body {
 
 /* ===== Header ===== */
 header {
+    position: relative;
     background: white;
     color: #333;
     text-align: center;
@@ -31,6 +32,25 @@ header p {
     color: #4FC3F7;
     font-size: 28px;
     margin: 10px 0;
+}
+
+.top-right-login {
+    position: absolute;
+    top: 18px;
+    right: 22px;
+    background: #4FC3F7;
+    color: white;
+    text-decoration: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    font-weight: bold;
+    font-size: 15px;
+    transition: background 0.2s ease-in-out;
+    z-index: 10;
+}
+
+.top-right-login:hover {
+    background: #7AC943;
 }
 
 /* ===== Navigation ===== */
@@ -351,6 +371,17 @@ footer {
 
 /* ===== Mobile Responsive ===== */
 @media (max-width: 768px) {
+    header {
+        padding-top: 60px;
+    }
+
+    .top-right-login {
+        top: 12px;
+        right: 12px;
+        padding: 7px 14px;
+        font-size: 14px;
+    }
+
     header img {
         width: 160px;
     }
