@@ -37,6 +37,23 @@ function setTodayDefaults() {
   if (treatmentDate && !treatmentDate.value) treatmentDate.value = today;
 }
 
+function renderServerProfileFile(profileFile) {
+  const metaEl = document.getElementById("server-profile-file-meta");
+  const contentEl = document.getElementById("server-profile-file-content");
+  if (!metaEl || !contentEl) return;
+
+  if (!profileFile || Object.keys(profileFile).length === 0) {
+    metaEl.textContent = "尚未建立伺服器會員檔案";
+    contentEl.textContent = "";
+    return;
+  }
+
+  const fileName = profileFile.profile_file || "-";
+  const updatedAt = profileFile.updated_at || "-";
+  metaEl.textContent = `檔案名稱: ${fileName} | 最後更新: ${updatedAt}`;
+  contentEl.textContent = JSON.stringify(profileFile, null, 2);
+}
+
 function renderPaymentHistory(payments) {
   const payBox = document.getElementById("payment-history");
   if (!payBox) return;
@@ -74,7 +91,7 @@ function renderPaymentHistory(payments) {
   payBox.innerHTML = html;
 }
 
-// 1. Load Profile Details, Appointments History & Payment/Receipt History
+// 1. Load Profile Details, Server Profile File, Appointments History & Payment/Receipt History
 async function loadProfile() {
   const id = getPatientId();
   if (!id) return;
@@ -101,6 +118,8 @@ async function loadProfile() {
     if (medHistoryEl) medHistoryEl.value = data.medical_history || "";
 
     document.getElementById("profile-notes").value = data.notes || "";
+
+    renderServerProfileFile(data.profile_file);
 
     const history = document.getElementById("history");
     history.innerHTML = "";
@@ -298,6 +317,7 @@ if (saveProfileBtn) {
 
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       alert("會員資料已更新");
+      await loadProfile();
     } catch (error) {
       alert("更新失敗：" + error.message);
     }

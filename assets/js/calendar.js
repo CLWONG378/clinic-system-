@@ -34,6 +34,17 @@ function getStatusColor(status) {
   }
 }
 
+function computeEndIso(dateStr, timeStr, durationMins) {
+  if (!dateStr || !timeStr) return undefined;
+  const cleanTime = timeStr.length === 5 ? `${timeStr}:00` : timeStr;
+  const start = new Date(`${dateStr}T${cleanTime}`);
+  if (Number.isNaN(start.getTime())) return undefined;
+  const mins = Number(durationMins) > 0 ? Number(durationMins) : 30;
+  const end = new Date(start.getTime() + mins * 60000);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}T${pad(end.getHours())}:${pad(end.getMinutes())}:${pad(end.getSeconds())}`;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const calendarEl = document.getElementById("calendar");
   const doctorFilter = document.getElementById("doctor-filter");
@@ -83,11 +94,18 @@ document.addEventListener("DOMContentLoaded", () => {
           const docText = DOCTOR_SHORT[item.doctor] || item.doctor || "";
           const paidTag = item.payment_status === "Paid" ? " [Paid]" : "";
           const color = getStatusColor(item.status);
+          const startIso = `${item.appointment_date}T${item.appointment_time}`;
+          const endIso = computeEndIso(
+            item.appointment_date,
+            item.appointment_time,
+            item.duration_mins
+          );
 
           return {
             id: String(item.id),
             title: `${item.patient_name || "Patient"} - ${serviceText}${docText ? ` (${docText})` : ""}${paidTag}`,
-            start: `${item.appointment_date}T${item.appointment_time}`,
+            start: startIso,
+            end: endIso,
             backgroundColor: color,
             borderColor: color,
           };
@@ -139,6 +157,13 @@ document.addEventListener("DOMContentLoaded", () => {
         const notesEl = document.getElementById("appointment-notes");
         if (notesEl) {
           notesEl.textContent = "Notes: " + (data.notes || "-");
+        }
+
+        const gcalEl = document.getElementById("appointment-gcal-sync");
+        if (gcalEl) {
+          gcalEl.textContent = data.google_event_id
+            ? `Google Calendar (lohas633@gmail.com): Synced (${data.google_event_id})`
+            : "Google Calendar (lohas633@gmail.com): Not synced / pending credentials";
         }
 
         document.getElementById("appointment-status").value = data.status || "Pending";

@@ -67,6 +67,7 @@ def create_tables():
         payment_status TEXT DEFAULT 'Unpaid',
         source TEXT DEFAULT 'web',
         notes TEXT,
+        google_event_id TEXT,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(patient_id) REFERENCES patients(id) ON DELETE CASCADE
     )
@@ -185,6 +186,7 @@ def create_tables():
     _ensure_column(cursor, "appointments", "payment_status", "TEXT DEFAULT 'Unpaid'")
     _ensure_column(cursor, "appointments", "source", "TEXT DEFAULT 'web'")
     _ensure_column(cursor, "appointments", "notes", "TEXT")
+    _ensure_column(cursor, "appointments", "google_event_id", "TEXT")
     _ensure_column(cursor, "appointments", "created_at", "TEXT")
 
     _ensure_column(cursor, "payments", "item_type", "TEXT DEFAULT 'treatment'")
