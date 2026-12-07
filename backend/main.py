@@ -1,4 +1,7 @@
+import hashlib
+import hmac
 import os
+import secrets
 import shutil
 import sqlite3
 import uuid
@@ -128,7 +131,37 @@ class PatientUpdate(BaseModel):
     medical_history: Optional[str] = ""
     notes: Optional[str] = ""
 
+class MemberSetPassword(BaseModel):
+    phone: str
+    password: str
+    current_password: Optional[str] = None
+
+class MemberLogin(BaseModel):
+    phone: str
+    password: str
+
 # --- Helper Functions ---
+
+def _ensure_patient_password_column(cursor):
+    cursor.execute("PRAGMA table_info(patients)")
+    cols = {row["name"] for row in cursor.fetchall()}
+    if "password_hash" not in cols:
+        cursor.execute("ALTER TABLE patients ADD COLUMN password_hash TEXT")
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return f"{salt}${dk.hex()}"
+
+
+def _verify_password(password: str, stored_hash: Optional[str]) -> bool:
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    salt, expected_hex = stored_hash.split("$", 1)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return hmac.compare_digest(dk.hex(), expected_hex)
+
 
 def _generate_member_code(patient_id: int) -> str:
     year = datetime.now().year
@@ -814,51 +847,71 @@ def update_appointment(appointment_id: int, status: str = Body(...)):
     conn.close()
     return {"message": "Status updated"}
 
-@app.get("/member/bookings")
-def get_member_bookings(
-    phone: Optional[str] = None,
-    email: Optional[str] = None,
-    member_code: Optional[str] = None,
-):
-    """Finds a client member by normalized phone, email, or member code and returns their bookings."""
-    phone_norm = normalize_phone(phone or "")
-    clean_email = (email or "").strip().lower()
-    clean_code = (member_code or "").strip().upper()
-
-    if not phone_norm and not clean_email and not clean_code:
-        raise HTTPException(
-            status_code=400,
-            detail="請輸入電話號碼或電郵 (Please provide phone, email, or member_code)",
-        )
+@app.post("/member/set-password")
+def member_set_password(data: MemberSetPassword):
+    phone_norm = normalize_phone(data.phone or "")
+    if not phone_norm:
+        raise HTTPException(status_code=400, detail="請輸入有效電話號碼 (Please enter a valid phone number)")
+    if len(data.password or "") < 6:
+        raise HTTPException(status_code=400, detail="密碼至少需要 6 個字元 (Password must be at least 6 characters)")
 
     conn = get_connection()
     cursor = conn.cursor()
+    _ensure_patient_password_column(cursor)
 
-    patient = None
-    if phone_norm:
-        cursor.execute(
-            "SELECT id, member_code, name, phone, email FROM patients WHERE phone_normalized = ? LIMIT 1",
-            (phone_norm,),
-        )
-        patient = cursor.fetchone()
+    cursor.execute(
+        "SELECT id, phone, password_hash FROM patients WHERE phone_normalized = ? LIMIT 1",
+        (phone_norm,)
+    )
+    patient = cursor.fetchone()
+    if not patient:
+        conn.close()
+        raise HTTPException(status_code=404, detail="找不到此電話的預約記錄，請先完成預約 (No booking found for this phone)")
 
-    if not patient and clean_email:
-        cursor.execute(
-            "SELECT id, member_code, name, phone, email FROM patients WHERE LOWER(email) = ? LIMIT 1",
-            (clean_email,),
-        )
-        patient = cursor.fetchone()
+    if patient["password_hash"]:
+        if not data.current_password or not _verify_password(data.current_password, patient["password_hash"]):
+            conn.close()
+            raise HTTPException(status_code=401, detail="目前密碼不正確 (Current password is incorrect)")
 
-    if not patient and clean_code:
-        cursor.execute(
-            "SELECT id, member_code, name, phone, email FROM patients WHERE UPPER(member_code) = ? LIMIT 1",
-            (clean_code,),
-        )
-        patient = cursor.fetchone()
+    new_hash = _hash_password(data.password)
+    cursor.execute(
+        "UPDATE patients SET password_hash = ? WHERE id = ?",
+        (new_hash, patient["id"])
+    )
+    conn.commit()
+    conn.close()
 
+    return {"message": "密碼設定成功，請使用電話及密碼登入 (Password set successfully)"}
+
+@app.post("/member/login")
+def member_login(data: MemberLogin):
+    phone_norm = normalize_phone(data.phone or "")
+    if not phone_norm or not (data.password or ""):
+        raise HTTPException(status_code=400, detail="請輸入電話號碼及密碼 (Please enter phone and password)")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    _ensure_patient_password_column(cursor)
+
+    cursor.execute(
+        "SELECT id, member_code, name, phone, email, password_hash FROM patients WHERE phone_normalized = ? LIMIT 1",
+        (phone_norm,)
+    )
+    patient = cursor.fetchone()
     if not patient:
         conn.close()
         raise HTTPException(status_code=404, detail="找不到會員記錄 (Member not found)")
+
+    if not patient["password_hash"]:
+        conn.close()
+        raise HTTPException(
+            status_code=403,
+            detail="尚未設定密碼，請先建立密碼 (Password not set yet; please create a password first)"
+        )
+
+    if not _verify_password(data.password, patient["password_hash"]):
+        conn.close()
+        raise HTTPException(status_code=401, detail="電話號碼或密碼錯誤 (Invalid phone number or password)")
 
     cursor.execute(
         """
@@ -867,7 +920,7 @@ def get_member_bookings(
         WHERE patient_id = ?
         ORDER BY appointment_date DESC, appointment_time DESC
         """,
-        (patient["id"],),
+        (patient["id"],)
     )
     appointments = [dict(row) for row in cursor.fetchall()]
     conn.close()
