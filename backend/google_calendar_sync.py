@@ -1,9 +1,18 @@
 import logging
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
-from zoneinfo import ZoneInfo
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
+
+try:
+    import pytz
+except ImportError:
+    pytz = None
 
 logger = logging.getLogger("lohas.gcal")
 
@@ -11,7 +20,7 @@ BASE_DIR = Path(__file__).resolve().parent
 CALENDAR_ID = os.getenv("GOOGLE_CALENDAR_ID", "lohas633@gmail.com")
 CREDENTIALS_FILE = os.getenv(
     "GOOGLE_CALENDAR_CREDENTIALS",
-    "/volume1/Lohas_Medical/lohas-medical-clinic-26c22ad221c2.json",
+    str(BASE_DIR / "credentials" / "google_calendar_sa.json"),
 )
 CLINIC_TZ = os.getenv("CLINIC_TIMEZONE", "Asia/Hong_Kong")
 SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
@@ -37,12 +46,36 @@ def _get_calendar_service():
     return build("calendar", "v3", credentials=creds, cache_discovery=False)
 
 
+def _get_timezone(tz_name: str):
+    if ZoneInfo is not None:
+        try:
+            return ZoneInfo(tz_name)
+        except Exception:
+            pass
+    if pytz is not None:
+        try:
+            return pytz.timezone(tz_name)
+        except Exception:
+            pass
+    if tz_name == "Asia/Hong_Kong":
+        return timezone(timedelta(hours=8))
+    return timezone.utc
+
+
+def _attach_tz(dt: datetime, tz):
+    if hasattr(tz, "localize"):
+        return tz.localize(dt)
+    return dt.replace(tzinfo=tz)
+
+
 def _parse_slot(appointment_date: str, appointment_time: str, duration_mins: int = 30):
-    tz = ZoneInfo(CLINIC_TZ)
+    tz = _get_timezone(CLINIC_TZ)
     time_str = (appointment_time or "09:00").strip()
+    start_dt = None
     for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"):
         try:
-            start_dt = datetime.strptime(f"{appointment_date.strip()} {time_str}", fmt).replace(tzinfo=tz)
+            naive_dt = datetime.strptime(f"{appointment_date.strip()} {time_str}", fmt)
+            start_dt = _attach_tz(naive_dt, tz)
             break
         except ValueError:
             start_dt = None
