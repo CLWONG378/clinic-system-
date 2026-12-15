@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-hk">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>會員列表 - 樂活醫療 lohas medical</title>
+  <link rel="stylesheet" href="/assets/css/style.css">
+</head>
+
+<body>
+
+  <header>
+    <h1>樂活醫療 lohas medical</h1>
+    <p>Admin Members Directory</p>
+  </header>
+
+  <nav>
+    <a href="/admin/dashboard.html">Dashboard</a>
+    <a href="/admin/calendar.html">Calendar</a>
+    <a href="/admin/patients.html">Members</a>
+    <a href="/admin/member.html">Member Lookup</a>
+    <a href="/pages/booking.html">Public Booking</a>
+  </nav>
+
+  <main>
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px;">
+      <h2 style="margin: 0;">會員資料列表 (Members)</h2>
+      <div style="display: flex; gap: 8px;">
+        <input id="member-search-input" type="text" placeholder="搜尋姓名 / 電話 / 會員編號" style="padding: 8px 12px;">
+        <button id="member-search-btn" type="button">搜尋</button>
+        <button id="member-reset-btn" type="button">全部顯示</button>
+      </div>
+    </div>
+
+    <p id="member-count" style="margin-bottom: 12px; font-weight: bold;"></p>
+
+    <table border="1" cellpadding="8" cellspacing="0" style="width: 100%; border-collapse: collapse;">
+      <thead>
+        <tr>
+          <th>會員編號</th>
+          <th>姓名</th>
+          <th>聯絡電話</th>
+          <th>電郵</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="patients-tbody">
+        <tr><td colspan="5">載入中...</td></tr>
+      </tbody>
+    </table>
+  </main>
+
+  <script>
+  (function () {
+    const tbody = document.getElementById("patients-tbody");
+    const countEl = document.getElementById("member-count");
+    const searchInput = document.getElementById("member-search-input");
+    const searchBtn = document.getElementById("member-search-btn");
+    const resetBtn = document.getElementById("member-reset-btn");
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function loadPatients(query = "") {
+      tbody.innerHTML = '<tr><td colspan="5">載入中...</td></tr>';
+      try {
+        const url = query
+          ? "/patients?q=" + encodeURIComponent(query)
+          : "/patients";
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error("Failed to load patients");
+
+        const rows = await res.json();
+        countEl.textContent = `共 ${rows.length} 位會員`;
+
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="5">沒有符合的會員記錄</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = rows.map((p) => {
+          const id = encodeURIComponent(p.id);
+          return `
+            <tr>
+              <td>${escapeHtml(p.member_code || "-")}</td>
+              <td>${escapeHtml(p.name || "-")}</td>
+              <td>${escapeHtml(p.phone || "-")}</td>
+              <td>${escapeHtml(p.email || "-")}</td>
+              <td><a href="/admin/member-profile.html?id=${id}">開啟檔案</a></td>
+            </tr>
+          `;
+        }).join("");
+      } catch (err) {
+        console.error(err);
+        tbody.innerHTML = '<tr><td colspan="5">無法載入會員資料</td></tr>';
+      }
+    }
+
+    searchBtn.addEventListener("click", () => loadPatients(searchInput.value.trim()));
+    resetBtn.addEventListener("click", () => {
+      searchInput.value = "";
+      loadPatients("");
+    });
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loadPatients(searchInput.value.trim());
+    });
+
+    loadPatients("");
+  })();
+  </script>
+
+</body>
+
+</html>

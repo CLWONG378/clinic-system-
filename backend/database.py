@@ -205,6 +205,10 @@ def create_tables():
     _ensure_column(cursor, "followups", "progress_rating", "TEXT")
     _ensure_column(cursor, "followups", "created_at", "TEXT")
 
+    _ensure_column(cursor, "packages", "service", "TEXT")
+    _ensure_column(cursor, "packages", "sessions", "INTEGER DEFAULT 0")
+    _ensure_column(cursor, "packages", "price", "REAL")
+
     _ensure_column(cursor, "patient_packages", "expiry_date", "TEXT")
 
     # Backfill normalized phones for existing patients
