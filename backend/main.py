@@ -1,3 +1,4 @@
+import hmac
 import os
 import shutil
 import sqlite3
@@ -68,7 +69,15 @@ SERVICE_PRICES_HKD = {
     "online_consultation": 400.0,
 }
 
+# Admin credentials (configurable via environment variables)
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "lohasmedical")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Lohas21857548")
+
 # --- Pydantic Data Models ---
+
+class AdminLoginRequest(BaseModel):
+    username: str
+    password: str
 
 class Booking(BaseModel):
     name: str
@@ -323,6 +332,17 @@ def _issue_receipt_record(
     }
 
 # --- API Endpoints ---
+
+@app.post("/admin/login")
+def admin_login(data: AdminLoginRequest):
+    valid_user = hmac.compare_digest(data.username.strip(), ADMIN_USERNAME)
+    valid_pass = hmac.compare_digest(data.password, ADMIN_PASSWORD)
+    if valid_user and valid_pass:
+        return {"message": "Login successful", "username": ADMIN_USERNAME}
+    raise HTTPException(
+        status_code=401,
+        detail="登入名稱或密碼錯誤 (Invalid admin username or password)",
+    )
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
