@@ -11,7 +11,7 @@ BASE_DIR = Path(__file__).resolve().parent
 CALENDAR_ID = os.getenv("GOOGLE_CALENDAR_ID", "lohas633@gmail.com")
 CREDENTIALS_FILE = os.getenv(
     "GOOGLE_CALENDAR_CREDENTIALS",
-    str(BASE_DIR / "credentials" / "google_calendar_sa.json"),
+    "/volume1/Lohas_Medical/lohas-medical-clinic-26c22ad221c2.json",
 )
 CLINIC_TZ = os.getenv("CLINIC_TIMEZONE", "Asia/Hong_Kong")
 SCOPES = ["https://www.googleapis.com/auth/calendar.events"]
