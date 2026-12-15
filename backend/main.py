@@ -1,7 +1,4 @@
-import hashlib
-import hmac
 import os
-import secrets
 import shutil
 import sqlite3
 import uuid
@@ -15,6 +12,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from database import create_tables, get_connection, normalize_phone
+from google_calendar_sync import (
+    sync_booking_to_google_calendar,
+    update_google_calendar_event_status,
+)
+from member_profile_store import (
+    load_patient_profile_file,
+    save_patient_profile_file,
+)
 from receipt_generator import RECEIPTS_DIR, build_receipt_context, generate_receipt_pdf
 
 app = FastAPI(title="LOHAS Medical Clinic System")
@@ -131,37 +136,7 @@ class PatientUpdate(BaseModel):
     medical_history: Optional[str] = ""
     notes: Optional[str] = ""
 
-class MemberSetPassword(BaseModel):
-    phone: str
-    password: str
-    current_password: Optional[str] = None
-
-class MemberLogin(BaseModel):
-    phone: str
-    password: str
-
 # --- Helper Functions ---
-
-def _ensure_patient_password_column(cursor):
-    cursor.execute("PRAGMA table_info(patients)")
-    cols = {row["name"] for row in cursor.fetchall()}
-    if "password_hash" not in cols:
-        cursor.execute("ALTER TABLE patients ADD COLUMN password_hash TEXT")
-
-
-def _hash_password(password: str) -> str:
-    salt = secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
-    return f"{salt}${dk.hex()}"
-
-
-def _verify_password(password: str, stored_hash: Optional[str]) -> bool:
-    if not stored_hash or "$" not in stored_hash:
-        return False
-    salt, expected_hex = stored_hash.split("$", 1)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
-    return hmac.compare_digest(dk.hex(), expected_hex)
-
 
 def _generate_member_code(patient_id: int) -> str:
     year = datetime.now().year
@@ -437,6 +412,24 @@ def create_booking(booking: Booking):
         )
         appointment_id = cursor.lastrowid
 
+        google_event_id = sync_booking_to_google_calendar(
+            appointment_id=appointment_id,
+            patient_name=booking.name.strip(),
+            patient_phone=booking.phone.strip(),
+            doctor=booking.doctor,
+            service=booking.service,
+            appointment_date=booking.appointment_date,
+            appointment_time=booking.appointment_time,
+            status=appt_status,
+            payment_status=pay_status,
+            notes=booking.notes or "",
+        )
+        if google_event_id:
+            cursor.execute(
+                "UPDATE appointments SET google_event_id = ? WHERE id = ?",
+                (google_event_id, appointment_id),
+            )
+
         payment_id = None
         paid_timestamp = datetime.now().isoformat(timespec="seconds") if is_paid else None
 
@@ -480,6 +473,7 @@ def create_booking(booking: Booking):
                 category_override=booking.receipt_category,
             )
 
+        save_patient_profile_file(cursor, patient_id)
         conn.commit()
     except sqlite3.IntegrityError:
         conn.rollback()
@@ -499,6 +493,7 @@ def create_booking(booking: Booking):
         "status": appt_status,
         "payment_status": pay_status,
         "amount": resolved_amount,
+        "google_event_id": google_event_id,
         "receipt": receipt_info,
     }
 
@@ -564,6 +559,7 @@ def confirm_payment(data: PaymentConfirm):
         category_override=data.receipt_category,
     )
 
+    save_patient_profile_file(cursor, appt["patient_id"])
     conn.commit()
     conn.close()
 
@@ -634,6 +630,7 @@ def record_payment_and_receipt(data: DirectPaymentCreate):
         category_override=data.receipt_category,
     )
 
+    save_patient_profile_file(cursor, data.patient_id)
     conn.commit()
     conn.close()
 
@@ -723,7 +720,8 @@ def get_calendar_events(
             a.duration_mins,
             a.status,
             a.payment_status,
-            a.source
+            a.source,
+            a.google_event_id
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
         WHERE 1 = 1
@@ -757,7 +755,8 @@ def get_appointments():
         """
         SELECT
             a.id, a.patient_id, p.member_code, p.name AS patient_name, p.phone AS patient_phone,
-            a.service, a.doctor, a.appointment_date, a.appointment_time, a.status, a.payment_status
+            a.service, a.doctor, a.appointment_date, a.appointment_time, a.status, a.payment_status,
+            a.google_event_id
         FROM appointments a
         LEFT JOIN patients p ON a.patient_id = p.id
         ORDER BY a.appointment_date DESC, a.appointment_time ASC
@@ -778,7 +777,8 @@ def get_appointments():
             "appointment_date": row["appointment_date"],
             "appointment_time": row["appointment_time"],
             "status": row["status"],
-            "payment_status": row["payment_status"]
+            "payment_status": row["payment_status"],
+            "google_event_id": row["google_event_id"]
         }
         for row in rows
     ]
@@ -803,7 +803,8 @@ def get_appointment(appointment_id: int):
             appointments.appointment_time,
             appointments.status,
             appointments.payment_status,
-            appointments.notes
+            appointments.notes,
+            appointments.google_event_id
         FROM appointments
         JOIN patients ON appointments.patient_id = patients.id
         WHERE appointments.id = ?
@@ -830,7 +831,8 @@ def get_appointment(appointment_id: int):
         "time": row["appointment_time"],
         "status": row["status"],
         "payment_status": row["payment_status"],
-        "notes": row["notes"]
+        "notes": row["notes"],
+        "google_event_id": row["google_event_id"]
     }
 
 @app.put("/appointment/{appointment_id}")
@@ -839,79 +841,74 @@ def update_appointment(appointment_id: int, status: str = Body(...)):
     cursor = conn.cursor()
 
     cursor.execute(
+        "SELECT patient_id, google_event_id FROM appointments WHERE id = ?",
+        (appointment_id,)
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Appointment not found")
+
+    cursor.execute(
         "UPDATE appointments SET status = ? WHERE id = ?",
         (status, appointment_id)
     )
+    update_google_calendar_event_status(
+        row["google_event_id"],
+        appointment_id=appointment_id,
+        status=status,
+    )
+    save_patient_profile_file(cursor, row["patient_id"])
 
     conn.commit()
     conn.close()
     return {"message": "Status updated"}
 
-@app.post("/member/set-password")
-def member_set_password(data: MemberSetPassword):
-    phone_norm = normalize_phone(data.phone or "")
-    if not phone_norm:
-        raise HTTPException(status_code=400, detail="請輸入有效電話號碼 (Please enter a valid phone number)")
-    if len(data.password or "") < 6:
-        raise HTTPException(status_code=400, detail="密碼至少需要 6 個字元 (Password must be at least 6 characters)")
+@app.get("/member/bookings")
+def get_member_bookings(
+    phone: Optional[str] = None,
+    email: Optional[str] = None,
+    member_code: Optional[str] = None,
+):
+    """Finds a client member by normalized phone, email, or member code and returns their bookings."""
+    phone_norm = normalize_phone(phone or "")
+    clean_email = (email or "").strip().lower()
+    clean_code = (member_code or "").strip().upper()
+
+    if not phone_norm and not clean_email and not clean_code:
+        raise HTTPException(
+            status_code=400,
+            detail="請輸入電話號碼或電郵 (Please provide phone, email, or member_code)",
+        )
 
     conn = get_connection()
     cursor = conn.cursor()
-    _ensure_patient_password_column(cursor)
 
-    cursor.execute(
-        "SELECT id, phone, password_hash FROM patients WHERE phone_normalized = ? LIMIT 1",
-        (phone_norm,)
-    )
-    patient = cursor.fetchone()
-    if not patient:
-        conn.close()
-        raise HTTPException(status_code=404, detail="找不到此電話的預約記錄，請先完成預約 (No booking found for this phone)")
+    patient = None
+    if phone_norm:
+        cursor.execute(
+            "SELECT id, member_code, name, phone, email FROM patients WHERE phone_normalized = ? LIMIT 1",
+            (phone_norm,),
+        )
+        patient = cursor.fetchone()
 
-    if patient["password_hash"]:
-        if not data.current_password or not _verify_password(data.current_password, patient["password_hash"]):
-            conn.close()
-            raise HTTPException(status_code=401, detail="目前密碼不正確 (Current password is incorrect)")
+    if not patient and clean_email:
+        cursor.execute(
+            "SELECT id, member_code, name, phone, email FROM patients WHERE LOWER(email) = ? LIMIT 1",
+            (clean_email,),
+        )
+        patient = cursor.fetchone()
 
-    new_hash = _hash_password(data.password)
-    cursor.execute(
-        "UPDATE patients SET password_hash = ? WHERE id = ?",
-        (new_hash, patient["id"])
-    )
-    conn.commit()
-    conn.close()
+    if not patient and clean_code:
+        cursor.execute(
+            "SELECT id, member_code, name, phone, email FROM patients WHERE UPPER(member_code) = ? LIMIT 1",
+            (clean_code,),
+        )
+        patient = cursor.fetchone()
 
-    return {"message": "密碼設定成功，請使用電話及密碼登入 (Password set successfully)"}
-
-@app.post("/member/login")
-def member_login(data: MemberLogin):
-    phone_norm = normalize_phone(data.phone or "")
-    if not phone_norm or not (data.password or ""):
-        raise HTTPException(status_code=400, detail="請輸入電話號碼及密碼 (Please enter phone and password)")
-
-    conn = get_connection()
-    cursor = conn.cursor()
-    _ensure_patient_password_column(cursor)
-
-    cursor.execute(
-        "SELECT id, member_code, name, phone, email, password_hash FROM patients WHERE phone_normalized = ? LIMIT 1",
-        (phone_norm,)
-    )
-    patient = cursor.fetchone()
     if not patient:
         conn.close()
         raise HTTPException(status_code=404, detail="找不到會員記錄 (Member not found)")
-
-    if not patient["password_hash"]:
-        conn.close()
-        raise HTTPException(
-            status_code=403,
-            detail="尚未設定密碼，請先建立密碼 (Password not set yet; please create a password first)"
-        )
-
-    if not _verify_password(data.password, patient["password_hash"]):
-        conn.close()
-        raise HTTPException(status_code=401, detail="電話號碼或密碼錯誤 (Invalid phone number or password)")
 
     cursor.execute(
         """
@@ -920,7 +917,7 @@ def member_login(data: MemberLogin):
         WHERE patient_id = ?
         ORDER BY appointment_date DESC, appointment_time DESC
         """,
-        (patient["id"],)
+        (patient["id"],),
     )
     appointments = [dict(row) for row in cursor.fetchall()]
     conn.close()
@@ -963,7 +960,7 @@ def get_patients(q: Optional[str] = None):
 
 @app.get("/patient/{patient_id}")
 def get_patient(patient_id: int):
-    """Full digital member profile including appointments, treatments, follow-ups, packages, payments, and receipts."""
+    """Full digital member profile including appointments, treatments, follow-ups, packages, payments, receipts, and server profile file."""
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1076,11 +1073,18 @@ def get_patient(patient_id: int):
     )
     receipts = cursor.fetchall()
 
+    member_code = patient["member_code"] or _generate_member_code(patient_id)
+    profile_file_data = load_patient_profile_file(member_code, patient_id)
+    if not profile_file_data:
+        saved = save_patient_profile_file(cursor, patient_id)
+        profile_file_data = saved.get("data", {})
+        conn.commit()
+
     conn.close()
 
     return {
         "id": patient["id"],
-        "member_code": patient["member_code"],
+        "member_code": member_code,
         "name": patient["name"],
         "phone": patient["phone"],
         "email": patient["email"],
@@ -1090,6 +1094,7 @@ def get_patient(patient_id: int):
         "medical_history": patient["medical_history"],
         "notes": patient["notes"],
         "created_at": patient["created_at"],
+        "profile_file": profile_file_data,
         "appointments": [
             {
                 "id": a["id"],
@@ -1167,6 +1172,7 @@ def update_patient(patient_id: int, data: PatientUpdate):
         )
     )
 
+    save_patient_profile_file(cursor, patient_id)
     conn.commit()
     conn.close()
     return {"message": "Patient updated"}
@@ -1208,6 +1214,7 @@ def upload_treatment(
             (appointment_id,)
         )
 
+    save_patient_profile_file(cursor, patient_id)
     conn.commit()
     conn.close()
     return {"message": "Treatment uploaded"}
@@ -1245,6 +1252,7 @@ def add_followup(data: FollowupCreate):
         (data.patient_id, data.date, data.next_followup_date, data.status, data.progress_rating, data.notes)
     )
 
+    save_patient_profile_file(cursor, data.patient_id)
     conn.commit()
     conn.close()
     return {"message": "Follow-up added"}
@@ -1349,6 +1357,7 @@ def add_patient_package(data: PatientPackageCreate):
         (data.patient_id, data.package_id, data.purchase_date, data.expiry_date)
     )
 
+    save_patient_profile_file(cursor, data.patient_id)
     conn.commit()
     conn.close()
     return {"message": "Package assigned"}
@@ -1431,6 +1440,7 @@ def consume_package(data: PackageConsume):
         "UPDATE patient_packages SET used_sessions = ?, status = ? WHERE id = ?",
         (new_used, new_status, package["id"])
     )
+    save_patient_profile_file(cursor, data.patient_id)
     conn.commit()
     conn.close()
 
