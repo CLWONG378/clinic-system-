@@ -38,7 +38,7 @@
         <a href="/pages/contact.html" data-key="contact">Contact</a>
         <a href="/pages/booking.html" data-key="booking">Book Appointment</a>
         <a href="/admin/member.html" class="nav-login-link" data-key="member_login">Login</a>
-        <a href="#admin-login" id="open-admin-login-link" class="nav-login-link" data-key="admin_login">Admin</a>
+        <button type="button" id="open-admin-login-btn" class="nav-login-link" data-key="admin_login">Admin</button>
     </nav>
 
     <main>
@@ -92,7 +92,7 @@
     <script src="/assets/js/script.js"></script>
     <script>
     (function () {
-        const openLink = document.getElementById("open-admin-login-link");
+        const openBtn = document.getElementById("open-admin-login-btn");
         const modal = document.getElementById("admin-login-modal");
         const closeBtn = document.getElementById("close-admin-login-btn");
         const submitBtn = document.getElementById("submit-admin-login-btn");
@@ -100,22 +100,29 @@
         const passInput = document.getElementById("admin-password");
         const errorEl = document.getElementById("admin-login-error");
 
-        if (!openLink || !modal) return;
+        if (!openBtn || !modal) return;
 
-        openLink.addEventListener("click", function (e) {
-            e.preventDefault();
+        function closeModal() {
+            modal.style.display = "none";
+        }
+
+        openBtn.addEventListener("click", function () {
             errorEl.textContent = "";
             passInput.value = "";
             modal.style.display = "flex";
             userInput.focus();
         });
 
-        closeBtn.addEventListener("click", function () {
-            modal.style.display = "none";
-        });
+        closeBtn.addEventListener("click", closeModal);
 
         modal.addEventListener("click", function (e) {
-            if (e.target === modal) modal.style.display = "none";
+            if (e.target === modal) closeModal();
+        });
+
+        document.addEventListener("keydown", function (e) {
+            if (e.key === "Escape" && modal.style.display === "flex") {
+                closeModal();
+            }
         });
 
         async function handleAdminLogin() {
@@ -128,6 +135,7 @@
                 return;
             }
 
+            submitBtn.disabled = true;
             try {
                 const res = await fetch("/admin/login", {
                     method: "POST",
@@ -146,6 +154,8 @@
                 window.location.href = "/admin/dashboard.html";
             } catch (err) {
                 errorEl.textContent = "連線失敗，請稍後再試";
+            } finally {
+                submitBtn.disabled = false;
             }
         }
 
