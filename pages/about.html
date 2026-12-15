@@ -38,7 +38,6 @@
         <a href="/pages/contact.html" data-key="contact">Contact</a>
         <a href="/pages/booking.html" data-key="booking">Book Appointment</a>
         <a href="/admin/member.html" class="nav-login-link" data-key="member_login">Login</a>
-        <button type="button" id="open-admin-login-btn" class="nav-login-link" data-key="admin_login">Admin</button>
     </nav>
 
     <main>
@@ -64,107 +63,12 @@
         </section>
     </main>
 
-    <!-- Admin Login Modal -->
-    <div id="admin-login-modal" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 9999; align-items: center; justify-content: center;">
-        <div style="background: #fff; padding: 24px; border-radius: 8px; width: 100%; max-width: 360px; box-shadow: 0 8px 24px rgba(0,0,0,0.2);">
-            <h3 style="margin-top: 0;">管理員登入 (Admin Login)</h3>
-
-            <label for="admin-username" style="display: block; margin-bottom: 4px;">登入名稱 (Admin Name)</label>
-            <input id="admin-username" type="text" placeholder="輸入管理員名稱" autocomplete="username" style="width: 100%; padding: 8px; margin-bottom: 12px; box-sizing: border-box;">
-
-            <label for="admin-password" style="display: block; margin-bottom: 4px;">密碼 (Password)</label>
-            <input id="admin-password" type="password" placeholder="輸入密碼" autocomplete="current-password" style="width: 100%; padding: 8px; margin-bottom: 12px; box-sizing: border-box;">
-
-            <p id="admin-login-error" style="color: #c53030; font-size: 0.9rem; min-height: 18px; margin: 0 0 10px;"></p>
-
-            <div style="display: flex; gap: 10px; justify-content: flex-end;">
-                <button type="button" id="close-admin-login-btn" style="padding: 8px 14px; cursor: pointer;">取消</button>
-                <button type="button" id="submit-admin-login-btn" style="padding: 8px 14px; background: #2b7a78; color: #fff; border: none; border-radius: 4px; cursor: pointer;">登入後台</button>
-            </div>
-        </div>
-    </div>
-
     <footer>
         <p>© 2026 樂活醫療 lohas medical. All rights reserved.</p>
     </footer>
 
     <!-- Scripts -->
     <script src="/assets/js/script.js"></script>
-    <script>
-    (function () {
-        const openBtn = document.getElementById("open-admin-login-btn");
-        const modal = document.getElementById("admin-login-modal");
-        const closeBtn = document.getElementById("close-admin-login-btn");
-        const submitBtn = document.getElementById("submit-admin-login-btn");
-        const userInput = document.getElementById("admin-username");
-        const passInput = document.getElementById("admin-password");
-        const errorEl = document.getElementById("admin-login-error");
-
-        if (!openBtn || !modal) return;
-
-        function closeModal() {
-            modal.style.display = "none";
-        }
-
-        openBtn.addEventListener("click", function () {
-            errorEl.textContent = "";
-            passInput.value = "";
-            modal.style.display = "flex";
-            userInput.focus();
-        });
-
-        closeBtn.addEventListener("click", closeModal);
-
-        modal.addEventListener("click", function (e) {
-            if (e.target === modal) closeModal();
-        });
-
-        document.addEventListener("keydown", function (e) {
-            if (e.key === "Escape" && modal.style.display === "flex") {
-                closeModal();
-            }
-        });
-
-        async function handleAdminLogin() {
-            const username = userInput.value.trim();
-            const password = passInput.value;
-            errorEl.textContent = "";
-
-            if (!username || !password) {
-                errorEl.textContent = "請輸入管理員名稱及密碼";
-                return;
-            }
-
-            submitBtn.disabled = true;
-            try {
-                const res = await fetch("/admin/login", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ username, password }),
-                });
-
-                if (!res.ok) {
-                    const err = await res.json().catch(function () { return {}; });
-                    errorEl.textContent = err.detail || "登入名稱或密碼錯誤";
-                    return;
-                }
-
-                sessionStorage.setItem("lohas_admin_auth", "1");
-                sessionStorage.setItem("lohas_admin_user", username);
-                window.location.href = "/admin/dashboard.html";
-            } catch (err) {
-                errorEl.textContent = "連線失敗，請稍後再試";
-            } finally {
-                submitBtn.disabled = false;
-            }
-        }
-
-        submitBtn.addEventListener("click", handleAdminLogin);
-        passInput.addEventListener("keydown", function (e) {
-            if (e.key === "Enter") handleAdminLogin();
-        });
-    })();
-    </script>
 
 </body>
 
