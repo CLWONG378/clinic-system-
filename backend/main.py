@@ -1475,6 +1475,7 @@ if PAGES_DIR.exists():
 if ROOT_DIR.exists():
     app.mount("/", StaticFiles(directory=str(ROOT_DIR), html=True), name="root")
 
+
 # --- Entrypoint ---
 
 if __name__ == "__main__":
