@@ -4,213 +4,407 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>會員資料 - 樂活醫療 lohas medical</title>
-
-  <!-- Absolute static path for CSS -->
+  <title>會員檔案詳情 - 樂活醫療 lohas medical</title>
   <link rel="stylesheet" href="/assets/css/style.css">
+  <style>
+    .profile-wrap {
+      max-width: 1040px;
+      margin: 24px auto;
+      padding: 0 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      color: #1f2937;
+    }
+    .profile-card {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    }
+    .profile-header-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #f0f2f5;
+    }
+    .profile-meta {
+      font-size: 0.92rem;
+      color: #4b5563;
+    }
+    .param-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+    .param-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .param-field.full-width {
+      grid-column: 1 / -1;
+    }
+    .param-label {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: #374151;
+    }
+    .param-current {
+      font-size: 0.82rem;
+      color: #6b7280;
+    }
+    .param-input,
+    .param-select,
+    .param-textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      box-sizing: border-box;
+      background: #fff;
+      color: #111827;
+    }
+    .param-textarea {
+      min-height: 72px;
+      resize: vertical;
+    }
+    .btn-save {
+      padding: 9px 18px;
+      background: #2b7a78;
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+    .btn-save:hover {
+      background: #205e5c;
+    }
+    .status-msg {
+      margin-top: 10px;
+      font-size: 0.92rem;
+      min-height: 20px;
+    }
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 0.92rem;
+    }
+    .data-table th,
+    .data-table td {
+      border: 1px solid #e5e7eb;
+      padding: 8px 10px;
+      text-align: left;
+    }
+    .data-table th {
+      background: #f9fafb;
+      font-weight: 600;
+    }
+  </style>
 </head>
 
 <body>
 
   <header>
     <h1>樂活醫療 lohas medical</h1>
-    <p>360度會員視圖 (Digital Member & Progress Profile)</p>
+    <p>Member Profile Management</p>
   </header>
 
   <nav>
     <a href="/admin/dashboard.html">Dashboard</a>
     <a href="/admin/calendar.html">Calendar</a>
     <a href="/admin/patients.html">Members</a>
-    <a href="/pages/booking.html">Public Booking</a>
+    <a href="/admin/member.html">Member Lookup</a>
+    <a href="/pages/about.html">About</a>
   </nav>
 
-  <main>
-    <!-- Section 1: Profile Details -->
-    <section>
-      <h2>會員資料 <span id="member-code-badge" style="font-size: 0.9rem; font-weight: normal; color: #2b7a78;"></span></h2>
-      <div id="profile">
-        <label for="profile-name">姓名</label>
-        <input id="profile-name">
-
-        <label for="profile-phone">電話</label>
-        <input id="profile-phone">
-
-        <label for="profile-email">電郵</label>
-        <input id="profile-email">
-
-        <label for="profile-birthday">出生日期</label>
-        <input id="profile-birthday" type="date">
-
-        <label for="profile-gender">性別</label>
-        <select id="profile-gender">
-          <option value="">請選擇</option>
-          <option value="男">男</option>
-          <option value="女">女</option>
-        </select>
-
-        <label for="profile-address">地址</label>
-        <input id="profile-address">
-
-        <label for="profile-medical-history">病史 / 過敏 / 注意事項</label>
-        <textarea id="profile-medical-history" placeholder="過敏史、舊患、禁忌等"></textarea>
-
-        <label for="profile-notes">備註</label>
-        <textarea id="profile-notes"></textarea>
-
-        <button id="save-profile" type="button">儲存資料</button>
+  <main class="profile-wrap">
+    <section class="profile-card" id="server-profile-section">
+      <div class="profile-header-bar">
+        <div>
+          <h2 style="margin: 0 0 4px;">伺服器會員檔案 (Server Member Profile File)</h2>
+          <div class="profile-meta" id="profile-file-meta">檔案名稱: NA | 最後更新: NA</div>
+        </div>
+        <button type="button" class="btn-save" id="save-profile-params-btn">儲存參數 (Save)</button>
       </div>
+
+      <div class="profile-meta" id="profile-summary-bar">
+        會員編號: NA | 建立時間: NA
+      </div>
+
+      <div class="param-grid">
+        <div class="param-field">
+          <label class="param-label" for="p-name">姓名 (Name)</label>
+          <span class="param-current" id="cur-name">目前: NA</span>
+          <input class="param-input" id="p-name" type="text">
+        </div>
+
+        <div class="param-field">
+          <label class="param-label" for="p-phone">電話 (Phone)</label>
+          <span class="param-current" id="cur-phone">目前: NA</span>
+          <input class="param-input" id="p-phone" type="text">
+        </div>
+
+        <div class="param-field">
+          <label class="param-label" for="p-email">電郵 (Email)</label>
+          <span class="param-current" id="cur-email">目前: NA</span>
+          <input class="param-input" id="p-email" type="text">
+        </div>
+
+        <div class="param-field">
+          <label class="param-label" for="p-birthday">出生日期 (Birthday)</label>
+          <span class="param-current" id="cur-birthday">目前: NA</span>
+          <input class="param-input" id="p-birthday" type="date">
+        </div>
+
+        <div class="param-field">
+          <label class="param-label" for="p-gender">性別 (Gender)</label>
+          <span class="param-current" id="cur-gender">目前: NA</span>
+          <select class="param-select" id="p-gender">
+            <option value="">NA</option>
+            <option value="Female">Female (女)</option>
+            <option value="Male">Male (男)</option>
+            <option value="Other">Other (其他)</option>
+          </select>
+        </div>
+
+        <div class="param-field">
+          <label class="param-label" for="p-address">地址 (Address)</label>
+          <span class="param-current" id="cur-address">目前: NA</span>
+          <input class="param-input" id="p-address" type="text">
+        </div>
+
+        <div class="param-field full-width">
+          <label class="param-label" for="p-medical-history">病歷 / 過敏史 (Medical History)</label>
+          <span class="param-current" id="cur-medical-history">目前: NA</span>
+          <textarea class="param-textarea" id="p-medical-history"></textarea>
+        </div>
+
+        <div class="param-field full-width">
+          <label class="param-label" for="p-notes">備註 (Notes)</label>
+          <span class="param-current" id="cur-notes">目前: NA</span>
+          <textarea class="param-textarea" id="p-notes"></textarea>
+        </div>
+      </div>
+
+      <div class="status-msg" id="profile-save-status"></div>
     </section>
 
-    <!-- Section 1B: Saved Server Profile File -->
-    <section id="server-profile-file-section">
-      <h2>伺服器會員檔案 (Server Member Profile File)</h2>
-      <p id="server-profile-file-meta" style="color: #2b7a78; font-weight: bold;">載入中...</p>
-      <pre id="server-profile-file-content" style="max-height: 320px; overflow: auto; background: #f4f7f7; padding: 12px; border-radius: 6px; border: 1px solid #d5e0e0; white-space: pre-wrap; word-break: break-word;"></pre>
+    <section class="profile-card">
+      <h3 style="margin-top: 0;">預約記錄 (Appointments)</h3>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>服務</th>
+            <th>醫師</th>
+            <th>日期</th>
+            <th>時間</th>
+            <th>狀態</th>
+            <th>付款</th>
+            <th>備註</th>
+          </tr>
+        </thead>
+        <tbody id="appointments-tbody">
+          <tr><td colspan="8">NA</td></tr>
+        </tbody>
+      </table>
     </section>
 
-    <!-- Section 2: Appointment History -->
-    <section>
-      <h2>預約歷史</h2>
-      <div id="history">Loading...</div>
-    </section>
-
-    <!-- Section 2B: Payment & Receipt Records -->
-    <section>
-      <h2>付款及電子收據記錄 (Payments & Receipts)</h2>
-      <div id="payment-history">Loading...</div>
-
-      <h3>新增收款並自動產生收據 (治療 / 套餐 / 健康產品)</h3>
-      <label for="pay-item-type">項目類別</label>
-      <select id="pay-item-type">
-        <option value="treatment">治療項目 (Treatment)</option>
-        <option value="package">會員套餐 (Package)</option>
-        <option value="product">健康產品 (Health Product)</option>
-      </select>
-
-      <label for="pay-item-name">項目名稱</label>
-      <input id="pay-item-name" placeholder="例如：物理治療 / 10次脊柱矯正套餐 / 護腰帶">
-
-      <label for="pay-receipt-category">收據勾選類別</label>
-      <select id="pay-receipt-category">
-        <option value="physio">物理治療 (Physiotherapy)</option>
-        <option value="chiro">脊椎治療 (Chiropractic)</option>
-        <option value="tcm">中醫全科治療 (TCM Treatment)</option>
-        <option value="product">健康產品 (Health Product)</option>
-      </select>
-
-      <label for="pay-amount">金額 (HK$)</label>
-      <input id="pay-amount" type="number" step="0.01" placeholder="例如：700">
-
-      <label for="pay-method">付款方式</label>
-      <select id="pay-method">
-        <option value="Online (Stripe / Card)">網上付款 (Online Card)</option>
-        <option value="FPS (轉數快)">轉數快 (FPS)</option>
-        <option value="PayMe">PayMe</option>
-        <option value="AlipayHK / WeChat Pay">AlipayHK / WeChat Pay</option>
-        <option value="Cash (現金)">現金 (Cash)</option>
-      </select>
-
-      <label for="pay-ref">交易編號（選填）</label>
-      <input id="pay-ref" placeholder="例如：TXN-123456">
-
-      <label for="pay-diagnosis">診斷 / 備註（顯示於收據）</label>
-      <input id="pay-diagnosis" placeholder="選填">
-
-      <button id="create-payment-receipt" type="button">確認收款並產生 PDF 收據</button>
-    </section>
-
-    <!-- Section 3: Customer Follow-ups & Recovery Progress -->
-    <section>
-      <h2>客戶回訪與進度跟進</h2>
-      <div id="followups">Loading...</div>
-
-      <h3>新增回訪</h3>
-      <label for="followup-date">回訪日期</label>
-      <input id="followup-date" type="date">
-
-      <label for="followup-next-date">下次跟進日期</label>
-      <input id="followup-next-date" type="date">
-
-      <label for="followup-status">聯絡狀態</label>
-      <select id="followup-status">
-        <option value="已聯絡">已聯絡</option>
-        <option value="未接通">未接通</option>
-        <option value="需要跟進">需要跟進</option>
-      </select>
-
-      <label for="followup-progress">康復進度評級</label>
-      <select id="followup-progress">
-        <option value="">請選擇</option>
-        <option value="明顯好轉 (Much Improved)">明顯好轉 (Much Improved)</option>
-        <option value="穩定改善 (Steadily Improving)">穩定改善 (Steadily Improving)</option>
-        <option value="維持中 (Stable)">維持中 (Stable)</option>
-        <option value="需調整方案 (Needs Adjustment)">需調整方案 (Needs Adjustment)</option>
-      </select>
-
-      <label for="followup-notes">回訪內容</label>
-      <textarea id="followup-notes" placeholder="回訪內容"></textarea>
-      <button id="add-followup" type="button">新增回訪</button>
-    </section>
-
-    <!-- Section 4: Packages -->
-    <section>
-      <h2>會員套餐</h2>
-      <div id="packages">Loading...</div>
-
-      <h3>購買新套餐</h3>
-      <label for="package-select">選擇套餐</label>
-      <select id="package-select"></select>
-
-      <label for="package-expiry">有效期限（選填）</label>
-      <input id="package-expiry" type="date">
-
-      <button id="buy-package" type="button">購買套餐</button>
-    </section>
-
-    <!-- Section 5: Treatments & Progress -->
-    <section>
-      <h2>服務記錄</h2>
-      <div id="treatments">Loading...</div>
-
-      <h3>新增服務記錄</h3>
-      <label for="treatment-service">服務項目</label>
-      <select id="treatment-service">
-        <option value="spinal_correction">脊柱矯正 (Spinal Correction)</option>
-        <option value="pain_rehabilitation">疼痛康復 (Pain Rehabilitation)</option>
-        <option value="postpartum_recovery">產後康復 (Postpartum Recovery)</option>
-        <option value="posture_adjustment">體態調整 (Posture Adjustment)</option>
-        <option value="foot_treatment">足科治療 (Foot Treatment)</option>
-        <option value="chinese_orthopedics">中醫骨科 (Chinese Orthopedics)</option>
-        <option value="psychological_consultation">心理諮詢 (Psychological Consultation)</option>
-        <option value="nutrition">營養食療 (Nutrition)</option>
-        <option value="online_consultation">網上診症 (Online Consultation)</option>
-      </select>
-
-      <label for="treatment-doctor">負責醫師</label>
-      <select id="treatment-doctor">
-        <option value="">未指定</option>
-        <option value="wong_yat_tak">王溢德 醫師 (Dr. Wong Yat Tak)</option>
-        <option value="wong_yat_ki">王溢琪 醫師 (Dr. Wong Yat Ki)</option>
-      </select>
-
-      <label for="treatment-pain-score">痛楚 / 不適指數 (0-10，0為無痛)</label>
-      <input id="treatment-pain-score" type="number" min="0" max="10" placeholder="例如: 3">
-
-      <label for="treatment-date">服務日期</label>
-      <input id="treatment-date" type="date">
-
-      <label for="treatment-notes">服務記錄</label>
-      <textarea id="treatment-notes" placeholder="輸入服務記錄"></textarea>
-
-      <label for="treatment-image">附件 / 照片</label>
-      <input id="treatment-image" type="file">
-
-      <button id="add-treatment" type="button">新增記錄</button>
+    <section class="profile-card">
+      <h3 style="margin-top: 0;">付款與收據記錄 (Payments &amp; Receipts)</h3>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>項目</th>
+            <th>金額</th>
+            <th>付款方式</th>
+            <th>狀態</th>
+            <th>收據編號</th>
+            <th>時間</th>
+          </tr>
+        </thead>
+        <tbody id="payments-tbody">
+          <tr><td colspan="6">NA</td></tr>
+        </tbody>
+      </table>
     </section>
   </main>
 
-  <!-- Absolute static path for JS -->
-  <script src="/assets/js/member-profile.js"></script>
+  <script>
+  (function () {
+    const params = new URLSearchParams(window.location.search);
+    const patientId = params.get("id");
+
+    const metaEl = document.getElementById("profile-file-meta");
+    const summaryEl = document.getElementById("profile-summary-bar");
+    const statusEl = document.getElementById("profile-save-status");
+    const saveBtn = document.getElementById("save-profile-params-btn");
+
+    const fields = {
+      name: document.getElementById("p-name"),
+      phone: document.getElementById("p-phone"),
+      email: document.getElementById("p-email"),
+      birthday: document.getElementById("p-birthday"),
+      gender: document.getElementById("p-gender"),
+      address: document.getElementById("p-address"),
+      medical_history: document.getElementById("p-medical-history"),
+      notes: document.getElementById("p-notes"),
+    };
+
+    const currentLabels = {
+      name: document.getElementById("cur-name"),
+      phone: document.getElementById("cur-phone"),
+      email: document.getElementById("cur-email"),
+      birthday: document.getElementById("cur-birthday"),
+      gender: document.getElementById("cur-gender"),
+      address: document.getElementById("cur-address"),
+      medical_history: document.getElementById("cur-medical-history"),
+      notes: document.getElementById("cur-notes"),
+    };
+
+    function na(val) {
+      if (val === null || val === undefined) return "NA";
+      const str = String(val).trim();
+      return str === "" ? "NA" : str;
+    }
+
+    function escapeHtml(val) {
+      return na(val)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderProfile(data) {
+      const pf = data.profile_file || {};
+      const fileName = na(pf.profile_file);
+      const updatedAt = na(pf.updated_at);
+      const memberCode = na(data.member_code || pf.member_code);
+      const createdAt = na(data.created_at || pf.created_at);
+
+      metaEl.textContent = `檔案名稱: ${fileName} | 最後更新: ${updatedAt}`;
+      summaryEl.textContent = `會員編號: ${memberCode} | 建立時間: ${createdAt}`;
+
+      Object.keys(fields).forEach((key) => {
+        const rawVal = data[key] !== undefined ? data[key] : pf[key];
+        const cleanVal = rawVal === null || rawVal === undefined ? "" : String(rawVal);
+        fields[key].value = cleanVal;
+        currentLabels[key].textContent = `目前: ${na(cleanVal)}`;
+      });
+
+      const appts = Array.isArray(pf.appointments) ? pf.appointments : (data.appointments || []);
+      const apptBody = document.getElementById("appointments-tbody");
+      if (!appts.length) {
+        apptBody.innerHTML = '<tr><td colspan="8">NA</td></tr>';
+      } else {
+        apptBody.innerHTML = appts.map((a) => `
+          <tr>
+            <td>${escapeHtml(a.id)}</td>
+            <td>${escapeHtml(a.service)}</td>
+            <td>${escapeHtml(a.doctor)}</td>
+            <td>${escapeHtml(a.appointment_date || a.date)}</td>
+            <td>${escapeHtml(a.appointment_time || a.time)}</td>
+            <td>${escapeHtml(a.status)}</td>
+            <td>${escapeHtml(a.payment_status)}</td>
+            <td>${escapeHtml(a.notes)}</td>
+          </tr>
+        `).join("");
+      }
+
+      const payments = Array.isArray(pf.payments) ? pf.payments : (data.payments || []);
+      const receipts = Array.isArray(pf.receipts) ? pf.receipts : (data.receipts || []);
+      const payBody = document.getElementById("payments-tbody");
+      if (!payments.length) {
+        payBody.innerHTML = '<tr><td colspan="6">NA</td></tr>';
+      } else {
+        payBody.innerHTML = payments.map((p, idx) => {
+          const r = receipts[idx] || {};
+          const amtText = p.amount !== null && p.amount !== undefined && p.amount !== ""
+            ? `${na(p.amount)} ${na(p.currency || "HKD")}`
+            : "NA";
+          return `
+            <tr>
+              <td>${escapeHtml(p.item_name || p.item_type)}</td>
+              <td>${escapeHtml(amtText)}</td>
+              <td>${escapeHtml(p.method)}</td>
+              <td>${escapeHtml(p.status)}</td>
+              <td>${escapeHtml(p.receipt_no || r.receipt_no)}</td>
+              <td>${escapeHtml(p.paid_at || p.created_at)}</td>
+            </tr>
+          `;
+        }).join("");
+      }
+    }
+
+    async function loadProfile() {
+      if (!patientId) {
+        statusEl.style.color = "#b91c1c";
+        statusEl.textContent = "缺少會員 ID (?id=...)";
+        return;
+      }
+      try {
+        const res = await fetch(`/patient/${encodeURIComponent(patientId)}`, { cache: "no-store" });
+        if (!res.ok) throw new Error("Failed to fetch profile");
+        const data = await res.json();
+        renderProfile(data);
+      } catch (err) {
+        console.error(err);
+        statusEl.style.color = "#b91c1c";
+        statusEl.textContent = "無法載入會員檔案";
+      }
+    }
+
+    async function saveProfile() {
+      if (!patientId) return;
+      statusEl.style.color = "#374151";
+      statusEl.textContent = "正在儲存參數...";
+
+      const payload = {
+        name: fields.name.value.trim(),
+        phone: fields.phone.value.trim(),
+        email: fields.email.value.trim(),
+        birthday: fields.birthday.value.trim(),
+        gender: fields.gender.value.trim(),
+        address: fields.address.value.trim(),
+        medical_history: fields.medical_history.value.trim(),
+        notes: fields.notes.value.trim(),
+      };
+
+      try {
+        const res = await fetch(`/patient/${encodeURIComponent(patientId)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || "Save failed");
+        }
+        await loadProfile();
+        statusEl.style.color = "#15803d";
+        statusEl.textContent = "已更新資料庫與伺服器會員檔案 (Saved)";
+      } catch (err) {
+        console.error(err);
+        statusEl.style.color = "#b91c1c";
+        statusEl.textContent = `儲存失敗: ${na(err.message)}`;
+      }
+    }
+
+    saveBtn.addEventListener("click", saveProfile);
+    loadProfile();
+  })();
+  </script>
 
 </body>
 
