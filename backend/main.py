@@ -1591,7 +1591,7 @@ def consume_package(data: PackageConsume, _admin: str = Depends(require_admin)):
 
 @app.get("/", include_in_schema=False)
 def root_about_page():
-    about_path = PAGES_DIR / "about.html"
+    about_path = PAGES_DIR / "index.html"
     if about_path.exists():
         return FileResponse(str(about_path), media_type="text/html")
     raise HTTPException(status_code=404, detail="About page not found")
