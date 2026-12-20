@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-hk">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Booking - 樂活醫療 lohas medical</title>
+  <link rel="stylesheet" href="/assets/css/style.css">
+</head>
+
+<body>
+
+  <header>
+    <h1>樂活醫療 lohas medical</h1>
+    <p>Admin Booking (代客預約)</p>
+  </header>
+
+  <nav>
+    <a href="/admin/dashboard.html">Dashboard</a>
+    <a href="/admin/calendar.html">Calendar</a>
+    <a href="/admin/patients.html">Members</a>
+    <a href="/admin/packages.html">Packages</a>
+    <a href="/admin/booking.html">Admin Booking</a>
+    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer">Public Booking (New Tab)</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;">Logout</button>
+  </nav>
+
+  <main>
+    <section class="booking-section">
+      <h2>新增預約 (Create Booking as Admin)</h2>
+
+      <form id="admin-booking-form">
+        <label for="b-name">姓名 (Name)</label>
+        <input id="b-name" type="text" required>
+
+        <label for="b-phone">電話 (Phone)</label>
+        <input id="b-phone" type="tel" required>
+
+        <label for="b-email">電郵 (Email)</label>
+        <input id="b-email" type="email">
+
+        <label for="b-service">服務 (Service)</label>
+        <select id="b-service" required>
+          <option value="spinal_correction">脊柱矯正 (Spinal Correction)</option>
+          <option value="pain_rehabilitation">疼痛康復 (Pain Rehabilitation)</option>
+          <option value="postpartum_recovery">產後康復 (Postpartum Recovery)</option>
+          <option value="posture_adjustment">體態調整 (Posture Adjustment)</option>
+          <option value="foot_treatment">足科治療 (Foot Treatment)</option>
+          <option value="chinese_orthopedics">中醫骨科 (Chinese Orthopedics)</option>
+          <option value="psychological_consultation">心理諮詢 (Psychological Consultation)</option>
+          <option value="nutrition">營養食療 (Nutrition)</option>
+          <option value="online_consultation">網上診症 (Online Consultation)</option>
+        </select>
+
+        <label for="b-doctor">醫師 (Doctor)</label>
+        <select id="b-doctor" required>
+          <option value="wong_yat_tak">王溢德 醫師 (Dr. Wong Yat Tak)</option>
+          <option value="wong_yat_ki">王溢琪 醫師 (Dr. Wong Yat Ki)</option>
+        </select>
+
+        <label for="b-date">日期 (Date)</label>
+        <input id="b-date" type="date" required>
+
+        <label for="b-time">時間 (Time)</label>
+        <input id="b-time" type="time" value="10:00" required>
+
+        <label for="b-payment-status">付款狀態 (Payment Status)</label>
+        <select id="b-payment-status">
+          <option value="Unpaid">Unpaid</option>
+          <option value="Paid">Paid</option>
+        </select>
+
+        <label for="b-notes">備註 (Notes)</label>
+        <textarea id="b-notes" rows="3"></textarea>
+
+        <button type="submit" style="margin-top: 12px;">提交預約 (Submit)</button>
+      </form>
+
+      <div id="admin-booking-status" style="margin-top: 14px;"></div>
+    </section>
+  </main>
+
+  <script>
+  (async function () {
+    const redirectLogin = () => {
+      sessionStorage.removeItem("lohas_admin_logged_in");
+      window.location.href = "/pages/about.html?admin_login=1";
+    };
+
+    const sessionRes = await fetch("/admin/session", {
+      cache: "no-store",
+      credentials: "include",
+    });
+    if (sessionRes.status === 401) {
+      redirectLogin();
+      return;
+    }
+
+    const logoutBtn = document.getElementById("admin-logout-btn");
+    if (logoutBtn) {
+      logoutBtn.addEventListener("click", async () => {
+        try {
+          await fetch("/admin/logout", { method: "POST", credentials: "include" });
+        } finally {
+          redirectLogin();
+        }
+      });
+    }
+
+    const form = document.getElementById("admin-booking-form");
+    const statusEl = document.getElementById("admin-booking-status");
+    const dateInput = document.getElementById("b-date");
+    if (dateInput && !dateInput.value) {
+      dateInput.value = new Date().toISOString().slice(0, 10);
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      statusEl.textContent = "正在建立預約...";
+
+      const payload = {
+        name: document.getElementById("b-name").value.trim(),
+        phone: document.getElementById("b-phone").value.trim(),
+        email: document.getElementById("b-email").value.trim(),
+        service: document.getElementById("b-service").value,
+        doctor: document.getElementById("b-doctor").value,
+        appointment_date: document.getElementById("b-date").value,
+        appointment_time: document.getElementById("b-time").value,
+        payment_status: document.getElementById("b-payment-status").value,
+        source: "admin",
+        notes: document.getElementById("b-notes").value.trim(),
+      };
+
+      const res = await fetch("/booking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+
+      if (res.status === 401) {
+        redirectLogin();
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        statusEl.style.color = "#b91c1c";
+        statusEl.textContent = data.detail || "預約失敗";
+        return;
+      }
+
+      statusEl.style.color = "#15803d";
+      statusEl.innerHTML = `已建立預約 (#${data.appointment_id}) — <a href="/admin/member-profile.html?id=${data.patient_id}">開啟會員檔案</a> | <a href="/admin/calendar.html">返回行事曆</a>`;
+      form.reset();
+      if (dateInput) dateInput.value = new Date().toISOString().slice(0, 10);
+    });
+  })();
+  </script>
+</body>
+
+</html>
