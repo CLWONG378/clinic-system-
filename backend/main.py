@@ -157,6 +157,12 @@ class MemberLoginRequest(BaseModel):
     email: Optional[str] = ""
     member_code: Optional[str] = ""
 
+class PackageCreate(BaseModel):
+    name: str
+    service: Optional[str] = ""
+    sessions: int
+    price: Optional[float] = 0.0
+
 class Booking(BaseModel):
     name: str
     phone: str
@@ -687,6 +693,26 @@ def get_packages():
     conn.close()
 
     return [dict(r) for r in rows]
+
+@app.post("/packages")
+def create_package(data: PackageCreate, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "INSERT INTO packages (name, service, sessions, price) VALUES (?, ?, ?, ?)",
+        (
+            data.name.strip(),
+            (data.service or "").strip(),
+            int(data.sessions),
+            float(data.price or 0.0),
+        ),
+    )
+    package_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+
+    return {"id": package_id, "message": "Package created"}
 
 # --- Protected Admin API Endpoints (Require HttpOnly Admin Session Cookie) ---
 

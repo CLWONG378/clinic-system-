@@ -1,4 +1,3 @@
-// Relative path base (works locally and via https://lohasmedical.synology.me)
 const API = "";
 
 const SERVICE_LABELS = {
@@ -19,10 +18,42 @@ const DOCTOR_LABELS = {
 };
 
 const ITEM_TYPE_LABELS = {
-  treatment: "治療項目 (Treatment)",
-  package: "會員套餐 (Package)",
-  product: "健康產品 (Health Product)",
+  treatment: "治療項目",
+  package: "會員套餐",
+  product: "健康產品",
 };
+
+function na(val) {
+  if (val === null || val === undefined) return "NA";
+  const str = String(val).trim();
+  return str === "" ? "NA" : str;
+}
+
+function escapeHtml(val) {
+  return na(val)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function redirectToAdminLogin() {
+  sessionStorage.removeItem("lohas_admin_logged_in");
+  window.location.href = "/pages/about.html?admin_login=1";
+}
+
+async function adminFetch(url, options = {}) {
+  const res = await fetch(url, {
+    cache: "no-store",
+    credentials: "include",
+    ...options,
+  });
+  if (res.status === 401) {
+    redirectToAdminLogin();
+    throw new Error("Admin session expired");
+  }
+  return res;
+}
 
 function getPatientId() {
   const params = new URLSearchParams(window.location.search);
@@ -37,294 +68,317 @@ function setTodayDefaults() {
   if (treatmentDate && !treatmentDate.value) treatmentDate.value = today;
 }
 
-function renderServerProfileFile(profileFile) {
-  const metaEl = document.getElementById("server-profile-file-meta");
-  const contentEl = document.getElementById("server-profile-file-content");
-  if (!metaEl || !contentEl) return;
+const fields = {
+  name: document.getElementById("p-name"),
+  phone: document.getElementById("p-phone"),
+  email: document.getElementById("p-email"),
+  birthday: document.getElementById("p-birthday"),
+  gender: document.getElementById("p-gender"),
+  address: document.getElementById("p-address"),
+  medical_history: document.getElementById("p-medical-history"),
+  notes: document.getElementById("p-notes"),
+};
 
-  if (!profileFile || Object.keys(profileFile).length === 0) {
-    metaEl.textContent = "尚未建立伺服器會員檔案";
-    contentEl.textContent = "";
+const currentLabels = {
+  name: document.getElementById("cur-name"),
+  phone: document.getElementById("cur-phone"),
+  email: document.getElementById("cur-email"),
+  birthday: document.getElementById("cur-birthday"),
+  gender: document.getElementById("cur-gender"),
+  address: document.getElementById("cur-address"),
+  medical_history: document.getElementById("cur-medical-history"),
+  notes: document.getElementById("cur-notes"),
+};
+
+function renderAppointmentsTable(appts) {
+  const tbody = document.getElementById("appointments-tbody");
+  if (!tbody) return;
+
+  if (!Array.isArray(appts) || appts.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8">NA</td></tr>';
     return;
   }
 
-  const fileName = profileFile.profile_file || "-";
-  const updatedAt = profileFile.updated_at || "-";
-  metaEl.textContent = `檔案名稱: ${fileName} | 最後更新: ${updatedAt}`;
-  contentEl.textContent = JSON.stringify(profileFile, null, 2);
+  tbody.innerHTML = appts
+    .map((a) => {
+      const serviceText = SERVICE_LABELS[a.service] || a.service;
+      const doctorText = DOCTOR_LABELS[a.doctor] || a.doctor;
+      return `
+        <tr>
+          <td>${escapeHtml(a.id)}</td>
+          <td>${escapeHtml(serviceText)}</td>
+          <td>${escapeHtml(doctorText)}</td>
+          <td>${escapeHtml(a.appointment_date || a.date)}</td>
+          <td>${escapeHtml(a.appointment_time || a.time)}</td>
+          <td>${escapeHtml(a.status)}</td>
+          <td>${escapeHtml(a.payment_status)}</td>
+          <td>${escapeHtml(a.notes)}</td>
+        </tr>
+      `;
+    })
+    .join("");
 }
 
-function renderPaymentHistory(payments) {
-  const payBox = document.getElementById("payment-history");
-  if (!payBox) return;
+function renderPaymentsTable(payments, receipts) {
+  const tbody = document.getElementById("payments-tbody");
+  if (!tbody) return;
 
-  if (!payments || payments.length === 0) {
-    payBox.innerHTML = "<p>暫無付款及收據記錄</p>";
+  if (!Array.isArray(payments) || payments.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7">NA</td></tr>';
     return;
   }
 
-  let html = "";
-  payments.forEach((p) => {
-    const typeLabel = ITEM_TYPE_LABELS[p.item_type] || p.item_type || "治療項目 (Treatment)";
-    const resolvedName =
-      p.item_name ||
-      (p.appointment_service ? (SERVICE_LABELS[p.appointment_service] || p.appointment_service) : "-");
-    const payDate = (p.paid_at || p.created_at || p.appointment_date || "-").replace("T", " ");
-    const receiptBtn = p.download_url
-      ? `<a href="${p.download_url}" target="_blank" download class="btn-receipt" style="display:inline-block; margin-top:6px; padding:6px 12px; background:#2b7a78; color:#fff; text-decoration:none; border-radius:4px;">下載收據 (${p.receipt_no || "PDF"})</a>`
-      : `<span style="color:#888;">尚未產生收據</span>`;
+  const rList = Array.isArray(receipts) ? receipts : [];
 
-    html += `
-      <div class="payment-record-card">
-        <p><strong>項目類別:</strong> ${typeLabel}</p>
-        <p><strong>項目明細:</strong> ${resolvedName}</p>
-        <p><strong>金額:</strong> ${p.currency || "HKD"} $${Number(p.amount || 0).toLocaleString()}</p>
-        <p><strong>付款日期:</strong> ${payDate}</p>
-        <p><strong>付款方式:</strong> ${p.method || "-"}${p.transaction_ref ? ` (${p.transaction_ref})` : ""}</p>
-        <p><strong>狀態:</strong> ${p.status || "-"}</p>
-        ${receiptBtn}
-        <hr>
-      </div>
-    `;
-  });
+  tbody.innerHTML = payments
+    .map((p, idx) => {
+      const r = rList[idx] || {};
+      const typeLabel = ITEM_TYPE_LABELS[p.item_type] || p.item_type;
+      const rawName =
+        p.item_name ||
+        (p.appointment_service ? SERVICE_LABELS[p.appointment_service] || p.appointment_service : "");
+      const itemLabel = rawName ? `${na(typeLabel)} - ${na(rawName)}` : na(typeLabel);
+      const amtText =
+        p.amount !== null && p.amount !== undefined && p.amount !== ""
+          ? `${na(p.amount)} ${na(p.currency || "HKD")}`
+          : "NA";
+      const payDate = na(p.paid_at || p.created_at || p.appointment_date).replace("T", " ");
+      const receiptNo = p.receipt_no || r.receipt_no;
+      const downloadUrl = p.download_url || (r.id ? `/receipt/${r.id}/download` : null);
+      const downloadHtml = downloadUrl
+        ? `<a href="${escapeHtml(downloadUrl)}" target="_blank" rel="noopener noreferrer">下載</a>`
+        : "NA";
 
-  payBox.innerHTML = html;
+      return `
+        <tr>
+          <td>${escapeHtml(itemLabel)}</td>
+          <td>${escapeHtml(amtText)}</td>
+          <td>${escapeHtml(p.method)}</td>
+          <td>${escapeHtml(p.status)}</td>
+          <td>${escapeHtml(receiptNo)}</td>
+          <td>${escapeHtml(payDate)}</td>
+          <td>${downloadHtml}</td>
+        </tr>
+      `;
+    })
+    .join("");
 }
 
-// 1. Load Profile Details, Server Profile File, Appointments History & Payment/Receipt History
 async function loadProfile() {
   const id = getPatientId();
-  if (!id) return;
+  const statusEl = document.getElementById("profile-save-status");
+  if (!id) {
+    if (statusEl) {
+      statusEl.style.color = "#b91c1c";
+      statusEl.textContent = "缺少會員 ID (?id=...)";
+    }
+    return;
+  }
 
   try {
-    const response = await fetch(`${API}/patient/${id}`, { cache: "no-store" });
-    if (!response.ok) throw new Error("Failed to load patient data");
+    const res = await adminFetch(`${API}/patient/${encodeURIComponent(id)}`);
+    if (!res.ok) throw new Error("Failed to load patient data");
 
-    const data = await response.json();
+    const data = await res.json();
+    const pf = data.profile_file || {};
 
     const badge = document.getElementById("member-code-badge");
     if (badge) {
       badge.textContent = data.member_code ? `(${data.member_code})` : "";
     }
 
-    document.getElementById("profile-name").value = data.name || "";
-    document.getElementById("profile-phone").value = data.phone || "";
-    document.getElementById("profile-email").value = data.email || "";
-    document.getElementById("profile-birthday").value = data.birthday || "";
-    document.getElementById("profile-gender").value = data.gender || "";
-    document.getElementById("profile-address").value = data.address || "";
-
-    const medHistoryEl = document.getElementById("profile-medical-history");
-    if (medHistoryEl) medHistoryEl.value = data.medical_history || "";
-
-    document.getElementById("profile-notes").value = data.notes || "";
-
-    renderServerProfileFile(data.profile_file);
-
-    const history = document.getElementById("history");
-    history.innerHTML = "";
-
-    if (data.appointments && data.appointments.length > 0) {
-      let historyHTML = "";
-      data.appointments.forEach((item) => {
-        const serviceText = SERVICE_LABELS[item.service] || item.service || "-";
-        const doctorText = DOCTOR_LABELS[item.doctor] || item.doctor || "-";
-        const payText = item.payment_status ? ` | 付款: ${item.payment_status}` : "";
-        historyHTML += `
-          <div>
-            <p><strong>日期:</strong> ${item.date || "-"} ${item.time || ""}</p>
-            <p><strong>服務:</strong> ${serviceText}</p>
-            <p><strong>醫師:</strong> ${doctorText}</p>
-            <p><strong>狀態:</strong> ${item.status || "-"}${payText}</p>
-            <hr>
-          </div>
-        `;
-      });
-      history.innerHTML = historyHTML;
-    } else {
-      history.innerHTML = "<p>暫無預約紀錄</p>";
+    const metaEl = document.getElementById("profile-file-meta");
+    const summaryEl = document.getElementById("profile-summary-bar");
+    if (metaEl) {
+      metaEl.textContent = `檔案名稱: ${na(pf.profile_file)} | 最後更新: ${na(pf.updated_at)}`;
+    }
+    if (summaryEl) {
+      summaryEl.textContent = `會員編號: ${na(data.member_code || pf.member_code)} | 建立時間: ${na(data.created_at || pf.created_at)}`;
     }
 
-    renderPaymentHistory(data.payments);
+    Object.keys(fields).forEach((key) => {
+      const el = fields[key];
+      const curEl = currentLabels[key];
+      const rawVal = data[key] !== undefined ? data[key] : pf[key];
+      const cleanVal = rawVal === null || rawVal === undefined ? "" : String(rawVal);
+      if (el) el.value = cleanVal;
+      if (curEl) curEl.textContent = `目前: ${na(cleanVal)}`;
+    });
+
+    const appts = Array.isArray(pf.appointments) && pf.appointments.length
+      ? pf.appointments
+      : data.appointments;
+    renderAppointmentsTable(appts);
+    renderPaymentsTable(data.payments, data.receipts);
   } catch (error) {
+    if (error.message === "Admin session expired") return;
     console.error("Error in loadProfile:", error);
+    if (statusEl) {
+      statusEl.style.color = "#b91c1c";
+      statusEl.textContent = "無法載入會員檔案";
+    }
   }
 }
 
-// 2. Load Patient Purchased Packages
 async function loadPatientPackages() {
   const id = getPatientId();
-  if (!id) return;
+  const box = document.getElementById("packages");
+  if (!id || !box) return;
 
   try {
-    const response = await fetch(`${API}/patient-packages/${id}`, { cache: "no-store" });
-    const data = await response.json();
-
-    const box = document.getElementById("packages");
-    box.innerHTML = "";
-
-    if (data && data.length > 0) {
-      let packagesHTML = "";
-      data.forEach((p) => {
-        const expiryText = p.expiry_date ? `<p>到期日: ${p.expiry_date}</p>` : "";
-        packagesHTML += `
-          <div class="member-card">
-            <h3>${p.name}</h3>
-            <p>已使用: ${p.used} / ${p.total ?? p.used + p.remaining}</p>
-            <p>剩餘: ${p.remaining}</p>
-            ${expiryText}
-            <p>狀態: ${p.status}</p>
-          </div>
-        `;
-      });
-      box.innerHTML = packagesHTML;
-    } else {
-      box.innerHTML = "<p>暫無套餐資料</p>";
+    const res = await adminFetch(`${API}/patient-packages/${encodeURIComponent(id)}`);
+    const data = await res.json();
+    if (!Array.isArray(data) || data.length === 0) {
+      box.textContent = "NA";
+      return;
     }
+
+    box.innerHTML = data
+      .map(
+        (p) => `
+          <div style="border-bottom:1px solid #e5e7eb; padding:8px 0;">
+            <strong>${escapeHtml(p.name)}</strong> — 已用 ${escapeHtml(p.used)} / ${escapeHtml(p.total ?? p.used + p.remaining)} (剩餘 ${escapeHtml(p.remaining)}) | 到期: ${escapeHtml(p.expiry_date)} | 狀態: ${escapeHtml(p.status)}
+          </div>
+        `
+      )
+      .join("");
   } catch (error) {
+    if (error.message === "Admin session expired") return;
     console.error("Error in loadPatientPackages:", error);
   }
 }
 
-// 3. Load Available Package Options for Selection
 async function loadPackageOptions() {
+  const select = document.getElementById("package-select");
+  if (!select) return;
+
   try {
-    const response = await fetch(`${API}/packages`, { cache: "no-store" });
-    const data = await response.json();
-
-    const select = document.getElementById("package-select");
+    const res = await fetch(`${API}/packages`, { cache: "no-store" });
+    const data = await res.json();
     select.innerHTML = '<option value="">請選擇套餐</option>';
-
-    data.forEach((p) => {
+    (data || []).forEach((p) => {
       const priceText = p.price != null ? ` ($${p.price})` : "";
-      select.innerHTML += `<option value="${p.id}">${p.name} (${p.sessions}次)${priceText}</option>`;
+      select.innerHTML += `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${escapeHtml(p.sessions)}次)${escapeHtml(priceText)}</option>`;
     });
   } catch (error) {
     console.error("Error in loadPackageOptions:", error);
   }
 }
 
-// 4. Load Treatment Records
 async function loadTreatments() {
   const id = getPatientId();
-  if (!id) return;
+  const box = document.getElementById("treatments");
+  if (!id || !box) return;
 
   try {
-    const response = await fetch(`${API}/treatment/${id}`, { cache: "no-store" });
-    const data = await response.json();
+    const res = await adminFetch(`${API}/treatment/${encodeURIComponent(id)}`);
+    const data = await res.json();
+    if (!Array.isArray(data) || data.length === 0) {
+      box.textContent = "NA";
+      return;
+    }
 
-    const box = document.getElementById("treatments");
-    box.innerHTML = "";
-
-    if (data && data.length > 0) {
-      let treatmentsHTML = "";
-      data.forEach((item) => {
-        const serviceText = SERVICE_LABELS[item.service] || item.service || "";
-        const doctorText = DOCTOR_LABELS[item.doctor] || item.doctor || "";
-        const painText =
-          item.pain_score !== null && item.pain_score !== undefined && item.pain_score !== ""
-            ? `<p><strong>痛楚指數:</strong> ${item.pain_score} / 10</p>`
-            : "";
-
-        treatmentsHTML += `
-          <div class="treatment-card">
-            <p><strong>日期:</strong> ${item.date || "-"}</p>
-            ${serviceText ? `<p><strong>服務:</strong> ${serviceText}</p>` : ""}
-            ${doctorText ? `<p><strong>醫師:</strong> ${doctorText}</p>` : ""}
-            ${painText}
-            ${
-              item.image
-                ? `<img src="/uploads/${item.image}" width="250" style="max-width:100%; border-radius:4px;">`
-                : ""
-            }
-            <p>${item.notes || ""}</p>
-            <hr>
+    box.innerHTML = data
+      .map((item) => {
+        const serviceText = SERVICE_LABELS[item.service] || item.service;
+        const doctorText = DOCTOR_LABELS[item.doctor] || item.doctor;
+        const imgHtml = item.image
+          ? `<div><img src="/uploads/${escapeHtml(item.image)}" width="220" style="max-width:100%; border-radius:4px; margin-top:6px;"></div>`
+          : "";
+        return `
+          <div style="border-bottom:1px solid #e5e7eb; padding:8px 0;">
+            <div><strong>日期:</strong> ${escapeHtml(item.date)} | <strong>服務:</strong> ${escapeHtml(serviceText)} | <strong>醫師:</strong> ${escapeHtml(doctorText)} | <strong>痛楚:</strong> ${escapeHtml(item.pain_score)}</div>
+            <div>${escapeHtml(item.notes)}</div>
+            ${imgHtml}
           </div>
         `;
-      });
-      box.innerHTML = treatmentsHTML;
-    } else {
-      box.innerHTML = "<p>暫無服務記錄</p>";
-    }
+      })
+      .join("");
   } catch (error) {
+    if (error.message === "Admin session expired") return;
     console.error("Error in loadTreatments:", error);
   }
 }
 
-// 5. Load Follow-up History
 async function loadFollowups() {
   const id = getPatientId();
-  if (!id) return;
+  const box = document.getElementById("followups");
+  if (!id || !box) return;
 
   try {
-    const response = await fetch(`${API}/followup/${id}`, { cache: "no-store" });
-    const data = await response.json();
-
-    const box = document.getElementById("followups");
-    box.innerHTML = "";
-
-    if (data && data.length > 0) {
-      let followupsHTML = "";
-      data.forEach((item) => {
-        const progressText = item.progress_rating ? `<p><strong>進度評級:</strong> ${item.progress_rating}</p>` : "";
-        const nextDateText = item.next_followup_date ? `<p><strong>下次跟進:</strong> ${item.next_followup_date}</p>` : "";
-        followupsHTML += `
-          <div>
-            <p><strong>日期:</strong> ${item.date || "-"}</p>
-            <p><strong>狀態:</strong> ${item.status || "-"}</p>
-            ${progressText}
-            ${nextDateText}
-            <p>${item.notes || ""}</p>
-            <hr>
-          </div>
-        `;
-      });
-      box.innerHTML = followupsHTML;
-    } else {
-      box.innerHTML = "<p>暫無回訪紀錄</p>";
+    const res = await adminFetch(`${API}/followup/${encodeURIComponent(id)}`);
+    const data = await res.json();
+    if (!Array.isArray(data) || data.length === 0) {
+      box.textContent = "NA";
+      return;
     }
+
+    box.innerHTML = data
+      .map(
+        (item) => `
+          <div style="border-bottom:1px solid #e5e7eb; padding:8px 0;">
+            <div><strong>日期:</strong> ${escapeHtml(item.date)} | <strong>狀態:</strong> ${escapeHtml(item.status)} | <strong>進度:</strong> ${escapeHtml(item.progress_rating)} | <strong>下次跟進:</strong> ${escapeHtml(item.next_followup_date)}</div>
+            <div>${escapeHtml(item.notes)}</div>
+          </div>
+        `
+      )
+      .join("");
   } catch (error) {
+    if (error.message === "Admin session expired") return;
     console.error("Error in loadFollowups:", error);
   }
 }
 
 // --- Event Handlers ---
 
-// Save Profile Info
-const saveProfileBtn = document.getElementById("save-profile");
+const saveProfileBtn = document.getElementById("save-profile-params-btn");
 if (saveProfileBtn) {
   saveProfileBtn.onclick = async function () {
     const id = getPatientId();
-    if (!id) return alert("無效的會員 ID");
+    const statusEl = document.getElementById("profile-save-status");
+    if (!id) return;
 
-    const medHistoryEl = document.getElementById("profile-medical-history");
+    if (statusEl) {
+      statusEl.style.color = "#374151";
+      statusEl.textContent = "正在儲存參數...";
+    }
+
+    const payload = {
+      name: fields.name ? fields.name.value.trim() : "",
+      phone: fields.phone ? fields.phone.value.trim() : "",
+      email: fields.email ? fields.email.value.trim() : "",
+      birthday: fields.birthday ? fields.birthday.value.trim() : "",
+      gender: fields.gender ? fields.gender.value.trim() : "",
+      address: fields.address ? fields.address.value.trim() : "",
+      medical_history: fields.medical_history ? fields.medical_history.value.trim() : "",
+      notes: fields.notes ? fields.notes.value.trim() : "",
+    };
 
     try {
-      const res = await fetch(`${API}/patient/${id}`, {
+      const res = await adminFetch(`${API}/patient/${encodeURIComponent(id)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: document.getElementById("profile-name").value,
-          phone: document.getElementById("profile-phone").value,
-          email: document.getElementById("profile-email").value,
-          birthday: document.getElementById("profile-birthday").value,
-          gender: document.getElementById("profile-gender").value,
-          address: document.getElementById("profile-address").value,
-          medical_history: medHistoryEl ? medHistoryEl.value : "",
-          notes: document.getElementById("profile-notes").value,
-        }),
+        body: JSON.stringify(payload),
       });
-
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      alert("會員資料已更新");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || "Save failed");
+      }
       await loadProfile();
+      if (statusEl) {
+        statusEl.style.color = "#15803d";
+        statusEl.textContent = "已更新資料庫 (Saved)";
+      }
     } catch (error) {
-      alert("更新失敗：" + error.message);
+      if (error.message === "Admin session expired") return;
+      if (statusEl) {
+        statusEl.style.color = "#b91c1c";
+        statusEl.textContent = `儲存失敗: ${na(error.message)}`;
+      }
     }
   };
 }
 
-// Record Payment & Auto-Generate PDF Receipt
 const createPayBtn = document.getElementById("create-payment-receipt");
 if (createPayBtn) {
   createPayBtn.onclick = async function () {
@@ -333,42 +387,40 @@ if (createPayBtn) {
 
     const itemName = document.getElementById("pay-item-name").value.trim();
     const amount = parseFloat(document.getElementById("pay-amount").value);
-
     if (!itemName || isNaN(amount) || amount <= 0) {
       return alert("請輸入項目名稱及有效金額");
     }
 
     try {
-      const res = await fetch(`${API}/payment/record`, {
+      const res = await adminFetch(`${API}/payment/record`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           patient_id: Number(id),
           item_type: document.getElementById("pay-item-type").value,
           item_name: itemName,
-          receipt_category: document.getElementById("pay-receipt-category").value,
-          amount: amount,
-          method: document.getElementById("pay-method").value,
+          receipt_category: document.getElementById("pay-receipt-category").value || null,
+          amount,
+          method: document.getElementById("pay-method").value || "Online",
           transaction_ref: document.getElementById("pay-ref").value.trim(),
           diagnosis: document.getElementById("pay-diagnosis").value.trim(),
         }),
       });
-
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const result = await res.json();
-
       alert(`收據已產生：${result.receipt?.receipt_no || ""}`);
       if (result.receipt && result.receipt.download_url) {
         window.open(result.receipt.download_url, "_blank");
       }
-      location.reload();
+      await Promise.all([loadProfile(), loadPatientPackages()]);
     } catch (error) {
-      alert("產生收據失敗：" + error.message);
+      if (error.message !== "Admin session expired") {
+        alert("產生收據失敗：" + error.message);
+      }
     }
   };
 }
 
-// Add Treatment Record & Consume Package (if active package exists)
 const addTreatmentBtn = document.getElementById("add-treatment");
 if (addTreatmentBtn) {
   addTreatmentBtn.onclick = async function () {
@@ -384,49 +436,35 @@ if (addTreatmentBtn) {
     formData.append("date", document.getElementById("treatment-date").value);
     formData.append("notes", document.getElementById("treatment-notes").value);
     formData.append("service", serviceVal);
-
-    if (doctorEl && doctorEl.value) {
-      formData.append("doctor", doctorEl.value);
-    }
-    if (painEl && painEl.value !== "") {
-      formData.append("pain_score", painEl.value);
-    }
+    if (doctorEl && doctorEl.value) formData.append("doctor", doctorEl.value);
+    if (painEl && painEl.value !== "") formData.append("pain_score", painEl.value);
 
     const file = document.getElementById("treatment-image").files[0];
-    if (file) {
-      formData.append("image", file);
-    }
+    if (file) formData.append("image", file);
 
     try {
-      const uploadRes = await fetch(`${API}/treatment/upload`, {
+      const uploadRes = await adminFetch(`${API}/treatment/upload`, {
         method: "POST",
         body: formData,
       });
       if (!uploadRes.ok) throw new Error(`Upload failed (${uploadRes.status})`);
 
-      // Attempt to deduct 1 package session if patient has an active package for this service
-      const consumeRes = await fetch(`${API}/consume-package`, {
+      const consumeRes = await adminFetch(`${API}/consume-package`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          patient_id: Number(id),
-          service: serviceVal,
-        }),
+        body: JSON.stringify({ patient_id: Number(id), service: serviceVal }),
       });
 
-      const msg = consumeRes.ok
-        ? "新增記錄成功（已自動扣減 1 次套餐）"
-        : "新增記錄成功";
-
-      alert(msg);
-      location.reload();
+      alert(consumeRes.ok ? "新增記錄成功（已自動扣減 1 次套餐）" : "新增記錄成功");
+      await Promise.all([loadTreatments(), loadPatientPackages(), loadProfile()]);
     } catch (error) {
-      alert("新增記錄失敗：" + error.message);
+      if (error.message !== "Admin session expired") {
+        alert("新增記錄失敗：" + error.message);
+      }
     }
   };
 }
 
-// Buy Package
 const buyPackageBtn = document.getElementById("buy-package");
 if (buyPackageBtn) {
   buyPackageBtn.onclick = async function () {
@@ -436,7 +474,7 @@ if (buyPackageBtn) {
     if (!id || !packageId) return alert("請選擇有效套餐");
 
     try {
-      const res = await fetch(`${API}/patient-package`, {
+      const res = await adminFetch(`${API}/patient-package`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -446,17 +484,17 @@ if (buyPackageBtn) {
           expiry_date: expiryEl && expiryEl.value ? expiryEl.value : null,
         }),
       });
-
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       alert("套餐已加入");
-      location.reload();
+      await Promise.all([loadPatientPackages(), loadProfile()]);
     } catch (error) {
-      alert("購買套餐失敗：" + error.message);
+      if (error.message !== "Admin session expired") {
+        alert("購買套餐失敗：" + error.message);
+      }
     }
   };
 }
 
-// Add Followup Record
 const addFollowupBtn = document.getElementById("add-followup");
 if (addFollowupBtn) {
   addFollowupBtn.onclick = async function () {
@@ -467,7 +505,7 @@ if (addFollowupBtn) {
     const progressEl = document.getElementById("followup-progress");
 
     try {
-      const res = await fetch(`${API}/followup`, {
+      const res = await adminFetch(`${API}/followup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -479,17 +517,32 @@ if (addFollowupBtn) {
           notes: document.getElementById("followup-notes").value,
         }),
       });
-
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       alert("新增回訪記錄成功");
-      location.reload();
+      await Promise.all([loadFollowups(), loadProfile()]);
     } catch (error) {
-      alert("新增回訪失敗：" + error.message);
+      if (error.message !== "Admin session expired") {
+        alert("新增回訪失敗：" + error.message);
+      }
     }
   };
 }
 
-// --- Initial Page Load Executions ---
+const logoutBtn = document.getElementById("admin-logout-btn");
+if (logoutBtn) {
+  logoutBtn.addEventListener("click", async () => {
+    try {
+      await fetch(`${API}/admin/logout`, {
+        method: "POST",
+        credentials: "include",
+      });
+    } finally {
+      redirectToAdminLogin();
+    }
+  });
+}
+
+// --- Initial Page Load ---
 setTodayDefaults();
 loadProfile();
 loadPatientPackages();

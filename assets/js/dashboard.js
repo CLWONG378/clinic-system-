@@ -10,12 +10,37 @@ const SERVICE_NAMES = {
   online_consultation: "網上診症 (Online Consultation)",
 };
 
+function redirectToAdminLogin() {
+  sessionStorage.removeItem("lohas_admin_logged_in");
+  window.location.href = "/pages/about.html?admin_login=1";
+}
+
+async function adminFetch(url, options = {}) {
+  const res = await fetch(url, {
+    cache: "no-store",
+    credentials: "include",
+    ...options,
+  });
+  if (res.status === 401) {
+    redirectToAdminLogin();
+    throw new Error("Admin session expired");
+  }
+  return res;
+}
+
 async function loadDashboard() {
   const serviceBox = document.getElementById("services");
 
   try {
+    // Verify backend HttpOnly admin session cookie first
+    const sessionRes = await adminFetch("/admin/session");
+    if (!sessionRes.ok) {
+      redirectToAdminLogin();
+      return;
+    }
+
     // Relative path works both locally and on https://lohasmedical.synology.me
-    const response = await fetch("/dashboard", { cache: "no-store" });
+    const response = await adminFetch("/dashboard");
 
     if (!response.ok) {
       throw new Error(`HTTP error! Status: ${response.status}`);
@@ -66,6 +91,7 @@ async function loadDashboard() {
       serviceBox.innerHTML = "<p>暫無熱門服務數據</p>";
     }
   } catch (error) {
+    if (error.message === "Admin session expired") return;
     console.error("Failed to load dashboard data:", error);
     if (serviceBox) {
       serviceBox.innerHTML = "<p style='color:red;'>無法載入數據，請檢查伺服器連線。</p>";
@@ -74,6 +100,20 @@ async function loadDashboard() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  const logoutBtn = document.getElementById("admin-logout-btn");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async () => {
+      try {
+        await fetch("/admin/logout", {
+          method: "POST",
+          credentials: "include",
+        });
+      } finally {
+        redirectToAdminLogin();
+      }
+    });
+  }
+
   loadDashboard();
 
   const refreshBtn = document.getElementById("refresh-dashboard");

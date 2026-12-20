@@ -1,11 +1,31 @@
 let allPatients = [];
 
+function escapeHtml(val) {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function redirectToAdminLogin() {
+  sessionStorage.removeItem("lohas_admin_logged_in");
+  window.location.href = "/pages/about.html?admin_login=1";
+}
+
 async function loadMembers() {
   const container = document.getElementById("members");
 
   try {
-    // Relative path works both locally and via https://lohasmedical.synology.me
-    const response = await fetch("/patients", { cache: "no-store" });
+    const response = await fetch("/patients", {
+      cache: "no-store",
+      credentials: "include",
+    });
+
+    if (response.status === 401) {
+      redirectToAdminLogin();
+      return;
+    }
 
     if (!response.ok) {
       throw new Error(`HTTP error! Status: ${response.status}`);
@@ -40,17 +60,18 @@ function displayMembers(patients) {
 
   list.forEach((patient) => {
     const card = document.createElement("div");
+    const safeId = Number(patient.id);
     const memberBadge = patient.member_code
-      ? `<span style="font-size: 0.85rem; color: #2b7a78; font-weight: normal;">(${patient.member_code})</span>`
+      ? `<span style="font-size: 0.85rem; color: #2b7a78; font-weight: normal;">(${escapeHtml(patient.member_code)})</span>`
       : "";
 
     card.innerHTML = `
       <div class="member-card">
-        <h3>${patient.name || "未提供姓名"} ${memberBadge}</h3>
-        <p><strong>電話:</strong> ${patient.phone || "未提供"}</p>
-        <p><strong>電郵:</strong> ${patient.email || "未提供"}</p>
-        ${patient.created_at ? `<p><strong>登記日期:</strong> ${String(patient.created_at).substring(0, 10)}</p>` : ""}
-        <button type="button" onclick="viewMember(${patient.id})">
+        <h3>${escapeHtml(patient.name || "未提供姓名")} ${memberBadge}</h3>
+        <p><strong>電話:</strong> ${escapeHtml(patient.phone || "未提供")}</p>
+        <p><strong>電郵:</strong> ${escapeHtml(patient.email || "未提供")}</p>
+        ${patient.created_at ? `<p><strong>登記日期:</strong> ${escapeHtml(String(patient.created_at).substring(0, 10))}</p>` : ""}
+        <button type="button" onclick="viewMember(${Number.isFinite(safeId) ? safeId : 0})">
           查看資料
         </button>
       </div>
@@ -60,7 +81,6 @@ function displayMembers(patients) {
   });
 }
 
-// Live Search Event Listener (Name, Phone, or Member Code)
 const searchInput = document.getElementById("search-member");
 if (searchInput) {
   searchInput.addEventListener("input", function () {
@@ -77,10 +97,9 @@ if (searchInput) {
   });
 }
 
-// Redirect to Member Profile
 function viewMember(id) {
-  window.location.href = `member-profile.html?id=${id}`;
+  if (!id) return;
+  window.location.href = `member-profile.html?id=${encodeURIComponent(id)}`;
 }
 
-// Initial Load Execution
 loadMembers();

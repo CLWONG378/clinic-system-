@@ -17,24 +17,45 @@
     <p>套餐管理</p>
   </header>
 
+  <nav>
+    <a href="/admin/dashboard.html">Dashboard</a>
+    <a href="/admin/calendar.html">Calendar</a>
+    <a href="/admin/patients.html">Members</a>
+    <a href="/admin/packages.html">Packages</a>
+    <a href="/pages/booking.html">Public Booking</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;">Logout</button>
+  </nav>
+
   <main>
     <section>
       <h2>現有套餐列表</h2>
       <div id="packages">Loading...</div>
     </section>
 
-    <!-- Optional: Add New Package Form -->
     <section>
       <h2>新增套餐</h2>
       <div id="add-package-form">
         <label for="package-name">套餐名稱</label>
         <input id="package-name" type="text" placeholder="例如：脊柱矯正 10 次套餐">
 
+        <label for="package-service">適用服務</label>
+        <select id="package-service">
+          <option value="spinal_correction">脊柱矯正</option>
+          <option value="pain_rehabilitation">疼痛康復</option>
+          <option value="postpartum_recovery">產後康復</option>
+          <option value="posture_adjustment">體態調整</option>
+          <option value="foot_treatment">足科治療</option>
+          <option value="chinese_orthopedics">中醫骨科</option>
+          <option value="psychological_consultation">心理諮詢</option>
+          <option value="nutrition">營養食療</option>
+          <option value="online_consultation">網上診症</option>
+        </select>
+
         <label for="package-sessions">包含次數</label>
-        <input id="package-sessions" type="number" placeholder="例如：10">
+        <input id="package-sessions" type="number" min="1" placeholder="例如：10">
 
         <label for="package-price">價格 (HKD)</label>
-        <input id="package-price" type="number" placeholder="例如：5000">
+        <input id="package-price" type="number" min="0" step="0.01" placeholder="例如：5000">
 
         <button id="create-package" type="button">新增套餐</button>
       </div>

@@ -109,6 +109,12 @@
       background: #f9fafb;
       font-weight: 600;
     }
+    .inline-form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 12px;
+    }
   </style>
 </head>
 
@@ -125,13 +131,14 @@
     <a href="/admin/patients.html">Members</a>
     <a href="/admin/member.html">Member Lookup</a>
     <a href="/pages/about.html">About</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;">Logout</button>
   </nav>
 
   <main class="profile-wrap">
     <section class="profile-card" id="server-profile-section">
       <div class="profile-header-bar">
         <div>
-          <h2 style="margin: 0 0 4px;">伺服器會員檔案 (Server Member Profile File)</h2>
+          <h2 style="margin: 0 0 4px;">會員檔案參數 <span id="member-code-badge"></span></h2>
           <div class="profile-meta" id="profile-file-meta">檔案名稱: NA | 最後更新: NA</div>
         </div>
         <button type="button" class="btn-save" id="save-profile-params-btn">儲存參數 (Save)</button>
@@ -222,6 +229,26 @@
 
     <section class="profile-card">
       <h3 style="margin-top: 0;">付款與收據記錄 (Payments &amp; Receipts)</h3>
+      <div class="inline-form-grid">
+        <select class="param-select" id="pay-item-type">
+          <option value="treatment">治療項目 (Treatment)</option>
+          <option value="package">會員套餐 (Package)</option>
+          <option value="product">健康產品 (Health Product)</option>
+        </select>
+        <input class="param-input" id="pay-item-name" type="text" placeholder="項目名稱">
+        <select class="param-select" id="pay-receipt-category">
+          <option value="">自動分類</option>
+          <option value="tcm">中醫 (tcm)</option>
+          <option value="physio">物理治療 (physio)</option>
+          <option value="chiro">脊骨神經 (chiro)</option>
+          <option value="product">產品 (product)</option>
+        </select>
+        <input class="param-input" id="pay-amount" type="number" step="0.01" placeholder="金額 (HKD)">
+        <input class="param-input" id="pay-method" type="text" placeholder="付款方式 (e.g. FPS)">
+        <input class="param-input" id="pay-ref" type="text" placeholder="交易參考編號">
+        <input class="param-input" id="pay-diagnosis" type="text" placeholder="診斷 / 備註">
+        <button type="button" class="btn-save" id="create-payment-receipt">收款並開立收據</button>
+      </div>
       <table class="data-table">
         <thead>
           <tr>
@@ -231,181 +258,70 @@
             <th>狀態</th>
             <th>收據編號</th>
             <th>時間</th>
+            <th>下載</th>
           </tr>
         </thead>
         <tbody id="payments-tbody">
-          <tr><td colspan="6">NA</td></tr>
+          <tr><td colspan="7">NA</td></tr>
         </tbody>
       </table>
     </section>
+
+    <section class="profile-card">
+      <h3 style="margin-top: 0;">會員套餐 (Packages)</h3>
+      <div class="inline-form-grid">
+        <select class="param-select" id="package-select">
+          <option value="">請選擇套餐</option>
+        </select>
+        <input class="param-input" id="package-expiry" type="date">
+        <button type="button" class="btn-save" id="buy-package">加入套餐</button>
+      </div>
+      <div id="packages">NA</div>
+    </section>
+
+    <section class="profile-card">
+      <h3 style="margin-top: 0;">服務記錄 (Treatments)</h3>
+      <div class="inline-form-grid">
+        <input class="param-input" id="treatment-date" type="date">
+        <select class="param-select" id="treatment-service">
+          <option value="spinal_correction">脊柱矯正</option>
+          <option value="pain_rehabilitation">疼痛康復</option>
+          <option value="postpartum_recovery">產後康復</option>
+          <option value="posture_adjustment">體態調整</option>
+          <option value="foot_treatment">足科治療</option>
+          <option value="chinese_orthopedics">中醫骨科</option>
+          <option value="psychological_consultation">心理諮詢</option>
+          <option value="nutrition">營養食療</option>
+          <option value="online_consultation">網上診症</option>
+        </select>
+        <select class="param-select" id="treatment-doctor">
+          <option value="">醫師 (NA)</option>
+          <option value="wong_yat_tak">王溢德 醫師</option>
+          <option value="wong_yat_ki">王溢琪 醫師</option>
+        </select>
+        <input class="param-input" id="treatment-pain-score" type="number" min="0" max="10" placeholder="痛楚指數 (0-10)">
+        <input class="param-input" id="treatment-image" type="file" accept="image/*">
+        <input class="param-input" id="treatment-notes" type="text" placeholder="治療記錄內容">
+        <button type="button" class="btn-save" id="add-treatment">新增服務記錄</button>
+      </div>
+      <div id="treatments">NA</div>
+    </section>
+
+    <section class="profile-card">
+      <h3 style="margin-top: 0;">回訪跟進 (Follow-ups)</h3>
+      <div class="inline-form-grid">
+        <input class="param-input" id="followup-date" type="date">
+        <input class="param-input" id="followup-next-date" type="date">
+        <input class="param-input" id="followup-status" type="text" placeholder="狀態">
+        <input class="param-input" id="followup-progress" type="text" placeholder="進度評級">
+        <input class="param-input" id="followup-notes" type="text" placeholder="回訪備註">
+        <button type="button" class="btn-save" id="add-followup">新增回訪記錄</button>
+      </div>
+      <div id="followups">NA</div>
+    </section>
   </main>
 
-  <script>
-  (function () {
-    const params = new URLSearchParams(window.location.search);
-    const patientId = params.get("id");
-
-    const metaEl = document.getElementById("profile-file-meta");
-    const summaryEl = document.getElementById("profile-summary-bar");
-    const statusEl = document.getElementById("profile-save-status");
-    const saveBtn = document.getElementById("save-profile-params-btn");
-
-    const fields = {
-      name: document.getElementById("p-name"),
-      phone: document.getElementById("p-phone"),
-      email: document.getElementById("p-email"),
-      birthday: document.getElementById("p-birthday"),
-      gender: document.getElementById("p-gender"),
-      address: document.getElementById("p-address"),
-      medical_history: document.getElementById("p-medical-history"),
-      notes: document.getElementById("p-notes"),
-    };
-
-    const currentLabels = {
-      name: document.getElementById("cur-name"),
-      phone: document.getElementById("cur-phone"),
-      email: document.getElementById("cur-email"),
-      birthday: document.getElementById("cur-birthday"),
-      gender: document.getElementById("cur-gender"),
-      address: document.getElementById("cur-address"),
-      medical_history: document.getElementById("cur-medical-history"),
-      notes: document.getElementById("cur-notes"),
-    };
-
-    function na(val) {
-      if (val === null || val === undefined) return "NA";
-      const str = String(val).trim();
-      return str === "" ? "NA" : str;
-    }
-
-    function escapeHtml(val) {
-      return na(val)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    function renderProfile(data) {
-      const pf = data.profile_file || {};
-      const fileName = na(pf.profile_file);
-      const updatedAt = na(pf.updated_at);
-      const memberCode = na(data.member_code || pf.member_code);
-      const createdAt = na(data.created_at || pf.created_at);
-
-      metaEl.textContent = `檔案名稱: ${fileName} | 最後更新: ${updatedAt}`;
-      summaryEl.textContent = `會員編號: ${memberCode} | 建立時間: ${createdAt}`;
-
-      Object.keys(fields).forEach((key) => {
-        const rawVal = data[key] !== undefined ? data[key] : pf[key];
-        const cleanVal = rawVal === null || rawVal === undefined ? "" : String(rawVal);
-        fields[key].value = cleanVal;
-        currentLabels[key].textContent = `目前: ${na(cleanVal)}`;
-      });
-
-      const appts = Array.isArray(pf.appointments) ? pf.appointments : (data.appointments || []);
-      const apptBody = document.getElementById("appointments-tbody");
-      if (!appts.length) {
-        apptBody.innerHTML = '<tr><td colspan="8">NA</td></tr>';
-      } else {
-        apptBody.innerHTML = appts.map((a) => `
-          <tr>
-            <td>${escapeHtml(a.id)}</td>
-            <td>${escapeHtml(a.service)}</td>
-            <td>${escapeHtml(a.doctor)}</td>
-            <td>${escapeHtml(a.appointment_date || a.date)}</td>
-            <td>${escapeHtml(a.appointment_time || a.time)}</td>
-            <td>${escapeHtml(a.status)}</td>
-            <td>${escapeHtml(a.payment_status)}</td>
-            <td>${escapeHtml(a.notes)}</td>
-          </tr>
-        `).join("");
-      }
-
-      const payments = Array.isArray(pf.payments) ? pf.payments : (data.payments || []);
-      const receipts = Array.isArray(pf.receipts) ? pf.receipts : (data.receipts || []);
-      const payBody = document.getElementById("payments-tbody");
-      if (!payments.length) {
-        payBody.innerHTML = '<tr><td colspan="6">NA</td></tr>';
-      } else {
-        payBody.innerHTML = payments.map((p, idx) => {
-          const r = receipts[idx] || {};
-          const amtText = p.amount !== null && p.amount !== undefined && p.amount !== ""
-            ? `${na(p.amount)} ${na(p.currency || "HKD")}`
-            : "NA";
-          return `
-            <tr>
-              <td>${escapeHtml(p.item_name || p.item_type)}</td>
-              <td>${escapeHtml(amtText)}</td>
-              <td>${escapeHtml(p.method)}</td>
-              <td>${escapeHtml(p.status)}</td>
-              <td>${escapeHtml(p.receipt_no || r.receipt_no)}</td>
-              <td>${escapeHtml(p.paid_at || p.created_at)}</td>
-            </tr>
-          `;
-        }).join("");
-      }
-    }
-
-    async function loadProfile() {
-      if (!patientId) {
-        statusEl.style.color = "#b91c1c";
-        statusEl.textContent = "缺少會員 ID (?id=...)";
-        return;
-      }
-      try {
-        const res = await fetch(`/patient/${encodeURIComponent(patientId)}`, { cache: "no-store" });
-        if (!res.ok) throw new Error("Failed to fetch profile");
-        const data = await res.json();
-        renderProfile(data);
-      } catch (err) {
-        console.error(err);
-        statusEl.style.color = "#b91c1c";
-        statusEl.textContent = "無法載入會員檔案";
-      }
-    }
-
-    async function saveProfile() {
-      if (!patientId) return;
-      statusEl.style.color = "#374151";
-      statusEl.textContent = "正在儲存參數...";
-
-      const payload = {
-        name: fields.name.value.trim(),
-        phone: fields.phone.value.trim(),
-        email: fields.email.value.trim(),
-        birthday: fields.birthday.value.trim(),
-        gender: fields.gender.value.trim(),
-        address: fields.address.value.trim(),
-        medical_history: fields.medical_history.value.trim(),
-        notes: fields.notes.value.trim(),
-      };
-
-      try {
-        const res = await fetch(`/patient/${encodeURIComponent(patientId)}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.detail || "Save failed");
-        }
-        await loadProfile();
-        statusEl.style.color = "#15803d";
-        statusEl.textContent = "已更新資料庫與伺服器會員檔案 (Saved)";
-      } catch (err) {
-        console.error(err);
-        statusEl.style.color = "#b91c1c";
-        statusEl.textContent = `儲存失敗: ${na(err.message)}`;
-      }
-    }
-
-    saveBtn.addEventListener("click", saveProfile);
-    loadProfile();
-  })();
-  </script>
-
+  <script src="/assets/js/member-profile.js"></script>
 </body>
 
 </html>
