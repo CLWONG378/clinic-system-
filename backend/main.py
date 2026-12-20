@@ -1,12 +1,17 @@
+import base64
+import hashlib
 import hmac
+import json
 import os
+import secrets
 import shutil
 import sqlite3
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Tuple
-from fastapi import Body, FastAPI, File, Form, UploadFile, HTTPException
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -69,15 +74,88 @@ SERVICE_PRICES_HKD = {
     "online_consultation": 400.0,
 }
 
-# Admin credentials (configurable via environment variables)
+# --- Security & Admin Session Config ---
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "lohasmedical")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Lohas21857548")
+ADMIN_SESSION_SECRET = os.getenv("ADMIN_SESSION_SECRET") or secrets.token_hex(32)
+ADMIN_COOKIE_NAME = "lohas_admin_session"
+ADMIN_SESSION_TTL_SECONDS = int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "43200"))  # 12 hours
+ADMIN_COOKIE_SECURE = os.getenv("ADMIN_COOKIE_SECURE", "true").lower() == "true"
+
+# Disable duplicate plaintext JSON profile files on disk by default
+SAVE_MEMBER_JSON_FILES = os.getenv("SAVE_MEMBER_JSON_FILES", "false").lower() == "true"
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(encoded: str) -> bytes:
+    padding = "=" * (-len(encoded) % 4)
+    return base64.urlsafe_b64decode(encoded + padding)
+
+
+def _create_admin_token(username: str) -> str:
+    payload = {
+        "sub": username,
+        "exp": int(time.time()) + ADMIN_SESSION_TTL_SECONDS,
+    }
+    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(
+        ADMIN_SESSION_SECRET.encode("utf-8"),
+        payload_b64.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    return f"{payload_b64}.{_b64url_encode(sig)}"
+
+
+def _verify_admin_token(token: Optional[str]) -> Optional[str]:
+    if not token or "." not in token:
+        return None
+    try:
+        payload_b64, sig_b64 = token.split(".", 1)
+        expected_sig = hmac.new(
+            ADMIN_SESSION_SECRET.encode("utf-8"),
+            payload_b64.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        if not hmac.compare_digest(_b64url_encode(expected_sig), sig_b64):
+            return None
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload.get("sub")
+    except Exception:
+        return None
+
+
+def require_admin(request: Request) -> str:
+    """Blocks unauthenticated API calls to protected admin endpoints."""
+    token = request.cookies.get(ADMIN_COOKIE_NAME)
+    username = _verify_admin_token(token)
+    if not username:
+        raise HTTPException(
+            status_code=401,
+            detail="未授權：請先登入管理員帳號 (Admin login required)",
+        )
+    return username
+
+
+def _maybe_save_profile_file(cursor, patient_id: int) -> None:
+    if SAVE_MEMBER_JSON_FILES:
+        save_patient_profile_file(cursor, patient_id)
+
 
 # --- Pydantic Data Models ---
 
 class AdminLoginRequest(BaseModel):
     username: str
     password: str
+
+class MemberLoginRequest(BaseModel):
+    phone: Optional[str] = ""
+    email: Optional[str] = ""
+    member_code: Optional[str] = ""
 
 class Booking(BaseModel):
     name: str
@@ -89,13 +167,12 @@ class Booking(BaseModel):
     appointment_time: str
     source: Optional[str] = "web"
     notes: Optional[str] = ""
-    # Optional online payment & receipt fields at booking time
     amount: Optional[float] = 0.0
     payment_method: Optional[str] = ""
     transaction_ref: Optional[str] = ""
-    payment_status: Optional[str] = "Unpaid"  # "Unpaid" or "Paid"
+    payment_status: Optional[str] = "Unpaid"
     diagnosis: Optional[str] = ""
-    receipt_category: Optional[str] = None    # Optional override: "tcm", "product", "physio", "chiro"
+    receipt_category: Optional[str] = None
 
 class PaymentConfirm(BaseModel):
     appointment_id: int
@@ -108,14 +185,14 @@ class PaymentConfirm(BaseModel):
 class DirectPaymentCreate(BaseModel):
     patient_id: int
     appointment_id: Optional[int] = None
-    item_type: str = "treatment"   # "treatment", "package", or "product"
-    item_name: str                 # e.g., "脊柱矯正", "10次物理治療套餐", "健康產品 - 護腰帶"
-    service: Optional[str] = ""    # Used to auto-tick checkbox if item_type == "treatment"
+    item_type: str = "treatment"
+    item_name: str
+    service: Optional[str] = ""
     amount: float
     method: str = "Online"
     transaction_ref: Optional[str] = ""
     diagnosis: Optional[str] = ""
-    receipt_category: Optional[str] = None  # "tcm", "product", "physio", "chiro"
+    receipt_category: Optional[str] = None
 
 class PatientPackageCreate(BaseModel):
     patient_id: int
@@ -153,11 +230,6 @@ def _generate_member_code(patient_id: int) -> str:
 
 
 def _find_or_create_patient(cursor, name: str, phone: str, email: str) -> Tuple[int, str, bool]:
-    """
-    Matches an existing patient by normalized phone (or email) so returning
-    patients reuse one unified member profile. Creates a new profile if none exists.
-    Returns: (patient_id, member_code, is_new_member)
-    """
     phone_norm = normalize_phone(phone)
     clean_email = (email or "").strip().lower()
     clean_name = (name or "").strip()
@@ -229,11 +301,6 @@ def _issue_receipt_record(
     payment_id: Optional[int] = None,
     category_override: Optional[str] = None,
 ) -> dict:
-    """
-    Generates a stamped receipt from the Word template for a payment
-    (treatment/appointment, package, or health product) and logs a portable
-    relative path in the receipts table.
-    """
     if payment_id is not None:
         cursor.execute(
             "SELECT id, receipt_no FROM receipts WHERE payment_id = ? LIMIT 1",
@@ -331,18 +398,39 @@ def _issue_receipt_record(
         "download_url": f"/receipt/{receipt_id}/download",
     }
 
-# --- API Endpoints ---
+# --- Admin Auth Endpoints ---
 
 @app.post("/admin/login")
-def admin_login(data: AdminLoginRequest):
+def admin_login(data: AdminLoginRequest, response: Response):
     valid_user = hmac.compare_digest(data.username.strip(), ADMIN_USERNAME)
     valid_pass = hmac.compare_digest(data.password, ADMIN_PASSWORD)
-    if valid_user and valid_pass:
-        return {"message": "Login successful", "username": ADMIN_USERNAME}
-    raise HTTPException(
-        status_code=401,
-        detail="登入名稱或密碼錯誤 (Invalid admin username or password)",
+    if not (valid_user and valid_pass):
+        raise HTTPException(
+            status_code=401,
+            detail="登入名稱或密碼錯誤 (Invalid admin username or password)",
+        )
+    token = _create_admin_token(ADMIN_USERNAME)
+    response.set_cookie(
+        key=ADMIN_COOKIE_NAME,
+        value=token,
+        max_age=ADMIN_SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=ADMIN_COOKIE_SECURE,
+        path="/",
     )
+    return {"message": "Login successful", "username": ADMIN_USERNAME}
+
+@app.post("/admin/logout")
+def admin_logout(response: Response):
+    response.delete_cookie(key=ADMIN_COOKIE_NAME, path="/")
+    return {"message": "Logged out"}
+
+@app.get("/admin/session")
+def admin_session(admin_user: str = Depends(require_admin)):
+    return {"authenticated": True, "username": admin_user}
+
+# --- Public Endpoints ---
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
@@ -378,7 +466,6 @@ def create_booking(booking: Booking):
     receipt_info = None
 
     try:
-        # 1. Check if this doctor + date + time is already booked
         cursor.execute(
             """
             SELECT id FROM appointments
@@ -395,12 +482,10 @@ def create_booking(booking: Booking):
                 detail="此時段已被預約 (This time slot is already booked)"
             )
 
-        # 2. Auto-match existing member or generate new member profile
         patient_id, member_code, is_new_member = _find_or_create_patient(
             cursor, booking.name, booking.phone, booking.email or ""
         )
 
-        # 3. Determine initial booking & payment status (server enforces service price)
         is_paid = (booking.payment_status or "").lower() == "paid"
         appt_status = "Confirmed" if is_paid else "Pending"
         pay_status = "Paid" if is_paid else "Unpaid"
@@ -453,7 +538,6 @@ def create_booking(booking: Booking):
         payment_id = None
         paid_timestamp = datetime.now().isoformat(timespec="seconds") if is_paid else None
 
-        # 4. Record payment entry & auto-generate receipt if paid online
         if is_paid or resolved_amount > 0:
             cursor.execute(
                 """
@@ -493,7 +577,7 @@ def create_booking(booking: Booking):
                 category_override=booking.receipt_category,
             )
 
-        save_patient_profile_file(cursor, patient_id)
+        _maybe_save_profile_file(cursor, patient_id)
         conn.commit()
     except sqlite3.IntegrityError:
         conn.rollback()
@@ -517,372 +601,13 @@ def create_booking(booking: Booking):
         "receipt": receipt_info,
     }
 
-@app.post("/payment/confirm")
-def confirm_payment(data: PaymentConfirm):
-    """Marks an appointment as Paid & Confirmed, logs payment, and generates a receipt."""
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute(
-        "SELECT id, patient_id, service FROM appointments WHERE id = ?",
-        (data.appointment_id,)
+@app.post("/member/login")
+def member_login(data: MemberLoginRequest):
+    return get_member_bookings(
+        phone=data.phone,
+        email=data.email,
+        member_code=data.member_code,
     )
-    appt = cursor.fetchone()
-    if not appt:
-        conn.close()
-        raise HTTPException(status_code=404, detail="Appointment not found")
-
-    now_iso = datetime.now().isoformat(timespec="seconds")
-
-    cursor.execute(
-        """
-        UPDATE appointments
-        SET payment_status = 'Paid',
-            status = CASE WHEN status = 'Pending' THEN 'Confirmed' ELSE status END
-        WHERE id = ?
-        """,
-        (data.appointment_id,)
-    )
-
-    cursor.execute(
-        """
-        INSERT INTO payments (
-            appointment_id, patient_id, item_type, item_name,
-            amount, method, transaction_ref, status, paid_at
-        )
-        VALUES (?, ?, 'treatment', ?, ?, ?, ?, 'Paid', ?)
-        """,
-        (
-            data.appointment_id,
-            appt["patient_id"],
-            appt["service"] or "",
-            data.amount,
-            data.method,
-            data.transaction_ref,
-            now_iso,
-        )
-    )
-    payment_id = cursor.lastrowid
-
-    receipt_info = _issue_receipt_record(
-        cursor,
-        patient_id=appt["patient_id"],
-        amount=data.amount,
-        method=data.method,
-        transaction_ref=data.transaction_ref,
-        diagnosis=data.diagnosis or "",
-        item_type="treatment",
-        item_name=appt["service"] or "",
-        service=appt["service"] or "",
-        appointment_id=data.appointment_id,
-        payment_id=payment_id,
-        category_override=data.receipt_category,
-    )
-
-    save_patient_profile_file(cursor, appt["patient_id"])
-    conn.commit()
-    conn.close()
-
-    return {
-        "message": "Payment confirmed and receipt generated",
-        "appointment_id": data.appointment_id,
-        "payment_id": payment_id,
-        "receipt": receipt_info,
-    }
-
-@app.post("/payment/record")
-def record_payment_and_receipt(data: DirectPaymentCreate):
-    """Records a payment for a treatment, package, or product and auto-generates a receipt."""
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("SELECT id FROM patients WHERE id = ?", (data.patient_id,))
-    if not cursor.fetchone():
-        conn.close()
-        raise HTTPException(status_code=404, detail="Patient not found")
-
-    now_iso = datetime.now().isoformat(timespec="seconds")
-
-    cursor.execute(
-        """
-        INSERT INTO payments (
-            appointment_id, patient_id, item_type, item_name,
-            amount, method, transaction_ref, status, paid_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'Paid', ?)
-        """,
-        (
-            data.appointment_id,
-            data.patient_id,
-            data.item_type,
-            data.item_name,
-            data.amount,
-            data.method,
-            data.transaction_ref or "",
-            now_iso,
-        )
-    )
-    payment_id = cursor.lastrowid
-
-    if data.appointment_id:
-        cursor.execute(
-            """
-            UPDATE appointments
-            SET payment_status = 'Paid',
-                status = CASE WHEN status = 'Pending' THEN 'Confirmed' ELSE status END
-            WHERE id = ?
-            """,
-            (data.appointment_id,)
-        )
-
-    receipt_info = _issue_receipt_record(
-        cursor,
-        patient_id=data.patient_id,
-        amount=data.amount,
-        method=data.method,
-        transaction_ref=data.transaction_ref or "",
-        diagnosis=data.diagnosis or "",
-        item_type=data.item_type,
-        item_name=data.item_name,
-        service=data.service or "",
-        appointment_id=data.appointment_id,
-        payment_id=payment_id,
-        category_override=data.receipt_category,
-    )
-
-    save_patient_profile_file(cursor, data.patient_id)
-    conn.commit()
-    conn.close()
-
-    return {
-        "message": "Payment recorded and receipt generated",
-        "payment_id": payment_id,
-        "receipt": receipt_info,
-    }
-
-@app.get("/receipt/{receipt_id}/download")
-def download_receipt(receipt_id: int):
-    """Downloads the generated receipt file (.pdf or .docx)."""
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT receipt_no, file_path FROM receipts WHERE id = ?", (receipt_id,))
-    row = cursor.fetchone()
-    conn.close()
-
-    if not row:
-        raise HTTPException(status_code=404, detail="Receipt not found")
-
-    full_path = (RECEIPTS_DIR / row["file_path"]).resolve()
-    if not str(full_path).startswith(str(RECEIPTS_DIR.resolve())) or not full_path.exists():
-        raise HTTPException(status_code=404, detail="Receipt file not found on disk")
-
-    is_docx = full_path.suffix.lower() == ".docx"
-    media_type = (
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        if is_docx
-        else "application/pdf"
-    )
-    ext = ".docx" if is_docx else ".pdf"
-
-    return FileResponse(
-        path=str(full_path),
-        media_type=media_type,
-        filename=f"{row['receipt_no']}{ext}",
-    )
-
-@app.get("/receipts/{patient_id}")
-def get_patient_receipts(patient_id: int):
-    """Lists all receipts issued for a member."""
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        """
-        SELECT id, receipt_no, appointment_id, payment_id, item_type, item_name,
-               amount, currency, method, transaction_ref, diagnosis, issued_at
-        FROM receipts
-        WHERE patient_id = ?
-        ORDER BY id DESC
-        """,
-        (patient_id,)
-    )
-    rows = cursor.fetchall()
-    conn.close()
-
-    return [
-        {
-            **dict(r),
-            "download_url": f"/receipt/{r['id']}/download",
-        }
-        for r in rows
-    ]
-
-@app.get("/calendar")
-def get_calendar_events(
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
-    doctor: Optional[str] = None
-):
-    """Returns enriched appointments for the clinic calendar view."""
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    query = """
-        SELECT
-            a.id,
-            a.patient_id,
-            p.member_code,
-            p.name AS patient_name,
-            p.phone AS patient_phone,
-            a.service,
-            a.doctor,
-            a.appointment_date,
-            a.appointment_time,
-            a.duration_mins,
-            a.status,
-            a.payment_status,
-            a.source,
-            a.google_event_id
-        FROM appointments a
-        JOIN patients p ON a.patient_id = p.id
-        WHERE 1 = 1
-    """
-    params = []
-
-    if start_date:
-        query += " AND a.appointment_date >= ?"
-        params.append(start_date)
-    if end_date:
-        query += " AND a.appointment_date <= ?"
-        params.append(end_date)
-    if doctor:
-        query += " AND a.doctor = ?"
-        params.append(doctor)
-
-    query += " ORDER BY a.appointment_date ASC, a.appointment_time ASC"
-
-    cursor.execute(query, params)
-    rows = cursor.fetchall()
-    conn.close()
-
-    return [dict(row) for row in rows]
-
-@app.get("/appointments")
-def get_appointments():
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute(
-        """
-        SELECT
-            a.id, a.patient_id, p.member_code, p.name AS patient_name, p.phone AS patient_phone,
-            a.service, a.doctor, a.appointment_date, a.appointment_time, a.status, a.payment_status,
-            a.google_event_id
-        FROM appointments a
-        LEFT JOIN patients p ON a.patient_id = p.id
-        ORDER BY a.appointment_date DESC, a.appointment_time ASC
-        """
-    )
-    rows = cursor.fetchall()
-    conn.close()
-
-    return [
-        {
-            "id": row["id"],
-            "patient_id": row["patient_id"],
-            "member_code": row["member_code"],
-            "patient_name": row["patient_name"],
-            "patient_phone": row["patient_phone"],
-            "service": row["service"],
-            "doctor": row["doctor"],
-            "appointment_date": row["appointment_date"],
-            "appointment_time": row["appointment_time"],
-            "status": row["status"],
-            "payment_status": row["payment_status"],
-            "google_event_id": row["google_event_id"]
-        }
-        for row in rows
-    ]
-
-@app.get("/appointment/{appointment_id}")
-def get_appointment(appointment_id: int):
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute(
-        """
-        SELECT
-            appointments.id,
-            patients.id AS patient_id,
-            patients.member_code,
-            patients.name,
-            patients.phone,
-            patients.email,
-            appointments.service,
-            appointments.doctor,
-            appointments.appointment_date,
-            appointments.appointment_time,
-            appointments.status,
-            appointments.payment_status,
-            appointments.notes,
-            appointments.google_event_id
-        FROM appointments
-        JOIN patients ON appointments.patient_id = patients.id
-        WHERE appointments.id = ?
-        """,
-        (appointment_id,)
-    )
-
-    row = cursor.fetchone()
-    conn.close()
-
-    if row is None:
-        raise HTTPException(status_code=404, detail="Appointment not found")
-
-    return {
-        "id": row["id"],
-        "patient_id": row["patient_id"],
-        "member_code": row["member_code"],
-        "name": row["name"],
-        "phone": row["phone"],
-        "email": row["email"],
-        "service": row["service"],
-        "doctor": row["doctor"],
-        "date": row["appointment_date"],
-        "time": row["appointment_time"],
-        "status": row["status"],
-        "payment_status": row["payment_status"],
-        "notes": row["notes"],
-        "google_event_id": row["google_event_id"]
-    }
-
-@app.put("/appointment/{appointment_id}")
-def update_appointment(appointment_id: int, status: str = Body(...)):
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute(
-        "SELECT patient_id, google_event_id FROM appointments WHERE id = ?",
-        (appointment_id,)
-    )
-    row = cursor.fetchone()
-    if not row:
-        conn.close()
-        raise HTTPException(status_code=404, detail="Appointment not found")
-
-    cursor.execute(
-        "UPDATE appointments SET status = ? WHERE id = ?",
-        (status, appointment_id)
-    )
-    update_google_calendar_event_status(
-        row["google_event_id"],
-        appointment_id=appointment_id,
-        status=status,
-    )
-    save_patient_profile_file(cursor, row["patient_id"])
-
-    conn.commit()
-    conn.close()
-    return {"message": "Status updated"}
 
 @app.get("/member/bookings")
 def get_member_bookings(
@@ -890,7 +615,6 @@ def get_member_bookings(
     email: Optional[str] = None,
     member_code: Optional[str] = None,
 ):
-    """Finds a client member by normalized phone, email, or member code and returns their bookings."""
     phone_norm = normalize_phone(phone or "")
     clean_email = (email or "").strip().lower()
     clean_code = (member_code or "").strip().upper()
@@ -953,9 +677,384 @@ def get_member_bookings(
         "appointments": appointments,
     }
 
+@app.get("/packages")
+def get_packages():
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT id, name, service, sessions, price FROM packages")
+    rows = cursor.fetchall()
+    conn.close()
+
+    return [dict(r) for r in rows]
+
+# --- Protected Admin API Endpoints (Require HttpOnly Admin Session Cookie) ---
+
+@app.post("/payment/confirm")
+def confirm_payment(data: PaymentConfirm, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT id, patient_id, service FROM appointments WHERE id = ?",
+        (data.appointment_id,)
+    )
+    appt = cursor.fetchone()
+    if not appt:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Appointment not found")
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+
+    cursor.execute(
+        """
+        UPDATE appointments
+        SET payment_status = 'Paid',
+            status = CASE WHEN status = 'Pending' THEN 'Confirmed' ELSE status END
+        WHERE id = ?
+        """,
+        (data.appointment_id,)
+    )
+
+    cursor.execute(
+        """
+        INSERT INTO payments (
+            appointment_id, patient_id, item_type, item_name,
+            amount, method, transaction_ref, status, paid_at
+        )
+        VALUES (?, ?, 'treatment', ?, ?, ?, ?, 'Paid', ?)
+        """,
+        (
+            data.appointment_id,
+            appt["patient_id"],
+            appt["service"] or "",
+            data.amount,
+            data.method,
+            data.transaction_ref,
+            now_iso,
+        )
+    )
+    payment_id = cursor.lastrowid
+
+    receipt_info = _issue_receipt_record(
+        cursor,
+        patient_id=appt["patient_id"],
+        amount=data.amount,
+        method=data.method,
+        transaction_ref=data.transaction_ref,
+        diagnosis=data.diagnosis or "",
+        item_type="treatment",
+        item_name=appt["service"] or "",
+        service=appt["service"] or "",
+        appointment_id=data.appointment_id,
+        payment_id=payment_id,
+        category_override=data.receipt_category,
+    )
+
+    _maybe_save_profile_file(cursor, appt["patient_id"])
+    conn.commit()
+    conn.close()
+
+    return {
+        "message": "Payment confirmed and receipt generated",
+        "appointment_id": data.appointment_id,
+        "payment_id": payment_id,
+        "receipt": receipt_info,
+    }
+
+@app.post("/payment/record")
+def record_payment_and_receipt(data: DirectPaymentCreate, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT id FROM patients WHERE id = ?", (data.patient_id,))
+    if not cursor.fetchone():
+        conn.close()
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+
+    cursor.execute(
+        """
+        INSERT INTO payments (
+            appointment_id, patient_id, item_type, item_name,
+            amount, method, transaction_ref, status, paid_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'Paid', ?)
+        """,
+        (
+            data.appointment_id,
+            data.patient_id,
+            data.item_type,
+            data.item_name,
+            data.amount,
+            data.method,
+            data.transaction_ref or "",
+            now_iso,
+        )
+    )
+    payment_id = cursor.lastrowid
+
+    if data.appointment_id:
+        cursor.execute(
+            """
+            UPDATE appointments
+            SET payment_status = 'Paid',
+                status = CASE WHEN status = 'Pending' THEN 'Confirmed' ELSE status END
+            WHERE id = ?
+            """,
+            (data.appointment_id,)
+        )
+
+    receipt_info = _issue_receipt_record(
+        cursor,
+        patient_id=data.patient_id,
+        amount=data.amount,
+        method=data.method,
+        transaction_ref=data.transaction_ref or "",
+        diagnosis=data.diagnosis or "",
+        item_type=data.item_type,
+        item_name=data.item_name,
+        service=data.service or "",
+        appointment_id=data.appointment_id,
+        payment_id=payment_id,
+        category_override=data.receipt_category,
+    )
+
+    _maybe_save_profile_file(cursor, data.patient_id)
+    conn.commit()
+    conn.close()
+
+    return {
+        "message": "Payment recorded and receipt generated",
+        "payment_id": payment_id,
+        "receipt": receipt_info,
+    }
+
+@app.get("/receipt/{receipt_id}/download")
+def download_receipt(receipt_id: int, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT receipt_no, file_path FROM receipts WHERE id = ?", (receipt_id,))
+    row = cursor.fetchone()
+    conn.close()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Receipt not found")
+
+    full_path = (RECEIPTS_DIR / row["file_path"]).resolve()
+    if not str(full_path).startswith(str(RECEIPTS_DIR.resolve())) or not full_path.exists():
+        raise HTTPException(status_code=404, detail="Receipt file not found on disk")
+
+    is_docx = full_path.suffix.lower() == ".docx"
+    media_type = (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        if is_docx
+        else "application/pdf"
+    )
+    ext = ".docx" if is_docx else ".pdf"
+
+    return FileResponse(
+        path=str(full_path),
+        media_type=media_type,
+        filename=f"{row['receipt_no']}{ext}",
+    )
+
+@app.get("/receipts/{patient_id}")
+def get_patient_receipts(patient_id: int, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT id, receipt_no, appointment_id, payment_id, item_type, item_name,
+               amount, currency, method, transaction_ref, diagnosis, issued_at
+        FROM receipts
+        WHERE patient_id = ?
+        ORDER BY id DESC
+        """,
+        (patient_id,)
+    )
+    rows = cursor.fetchall()
+    conn.close()
+
+    return [
+        {
+            **dict(r),
+            "download_url": f"/receipt/{r['id']}/download",
+        }
+        for r in rows
+    ]
+
+@app.get("/calendar")
+def get_calendar_events(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    doctor: Optional[str] = None,
+    _admin: str = Depends(require_admin),
+):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    query = """
+        SELECT
+            a.id,
+            a.patient_id,
+            p.member_code,
+            p.name AS patient_name,
+            p.phone AS patient_phone,
+            a.service,
+            a.doctor,
+            a.appointment_date,
+            a.appointment_time,
+            a.duration_mins,
+            a.status,
+            a.payment_status,
+            a.source,
+            a.google_event_id
+        FROM appointments a
+        JOIN patients p ON a.patient_id = p.id
+        WHERE 1 = 1
+    """
+    params = []
+
+    if start_date:
+        query += " AND a.appointment_date >= ?"
+        params.append(start_date)
+    if end_date:
+        query += " AND a.appointment_date <= ?"
+        params.append(end_date)
+    if doctor:
+        query += " AND a.doctor = ?"
+        params.append(doctor)
+
+    query += " ORDER BY a.appointment_date ASC, a.appointment_time ASC"
+
+    cursor.execute(query, params)
+    rows = cursor.fetchall()
+    conn.close()
+
+    return [dict(row) for row in rows]
+
+@app.get("/appointments")
+def get_appointments(_admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        SELECT
+            a.id, a.patient_id, p.member_code, p.name AS patient_name, p.phone AS patient_phone,
+            a.service, a.doctor, a.appointment_date, a.appointment_time, a.status, a.payment_status,
+            a.google_event_id
+        FROM appointments a
+        LEFT JOIN patients p ON a.patient_id = p.id
+        ORDER BY a.appointment_date DESC, a.appointment_time ASC
+        """
+    )
+    rows = cursor.fetchall()
+    conn.close()
+
+    return [
+        {
+            "id": row["id"],
+            "patient_id": row["patient_id"],
+            "member_code": row["member_code"],
+            "patient_name": row["patient_name"],
+            "patient_phone": row["patient_phone"],
+            "service": row["service"],
+            "doctor": row["doctor"],
+            "appointment_date": row["appointment_date"],
+            "appointment_time": row["appointment_time"],
+            "status": row["status"],
+            "payment_status": row["payment_status"],
+            "google_event_id": row["google_event_id"]
+        }
+        for row in rows
+    ]
+
+@app.get("/appointment/{appointment_id}")
+def get_appointment(appointment_id: int, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        """
+        SELECT
+            appointments.id,
+            patients.id AS patient_id,
+            patients.member_code,
+            patients.name,
+            patients.phone,
+            patients.email,
+            appointments.service,
+            appointments.doctor,
+            appointments.appointment_date,
+            appointments.appointment_time,
+            appointments.status,
+            appointments.payment_status,
+            appointments.notes,
+            appointments.google_event_id
+        FROM appointments
+        JOIN patients ON appointments.patient_id = patients.id
+        WHERE appointments.id = ?
+        """,
+        (appointment_id,)
+    )
+
+    row = cursor.fetchone()
+    conn.close()
+
+    if row is None:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+
+    return {
+        "id": row["id"],
+        "patient_id": row["patient_id"],
+        "member_code": row["member_code"],
+        "name": row["name"],
+        "phone": row["phone"],
+        "email": row["email"],
+        "service": row["service"],
+        "doctor": row["doctor"],
+        "date": row["appointment_date"],
+        "time": row["appointment_time"],
+        "status": row["status"],
+        "payment_status": row["payment_status"],
+        "notes": row["notes"],
+        "google_event_id": row["google_event_id"]
+    }
+
+@app.put("/appointment/{appointment_id}")
+def update_appointment(appointment_id: int, status: str = Body(...), _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT patient_id, google_event_id FROM appointments WHERE id = ?",
+        (appointment_id,)
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Appointment not found")
+
+    cursor.execute(
+        "UPDATE appointments SET status = ? WHERE id = ?",
+        (status, appointment_id)
+    )
+    update_google_calendar_event_status(
+        row["google_event_id"],
+        appointment_id=appointment_id,
+        status=status,
+    )
+    _maybe_save_profile_file(cursor, row["patient_id"])
+
+    conn.commit()
+    conn.close()
+    return {"message": "Status updated"}
+
 @app.get("/patients")
-def get_patients(q: Optional[str] = None):
-    """Lists all members, with optional search by name, phone, or member_code."""
+def get_patients(q: Optional[str] = None, _admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -979,8 +1078,7 @@ def get_patients(q: Optional[str] = None):
     return [dict(row) for row in rows]
 
 @app.get("/patient/{patient_id}")
-def get_patient(patient_id: int):
-    """Full digital member profile including appointments, treatments, follow-ups, packages, payments, receipts, and server profile file."""
+def get_patient(patient_id: int, _admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1000,7 +1098,7 @@ def get_patient(patient_id: int):
 
     cursor.execute(
         """
-        SELECT id, service, doctor, appointment_date, appointment_time, status, payment_status
+        SELECT id, service, doctor, appointment_date, appointment_time, status, payment_status, notes, google_event_id
         FROM appointments
         WHERE patient_id = ?
         ORDER BY appointment_date DESC, appointment_time DESC
@@ -1094,11 +1192,13 @@ def get_patient(patient_id: int):
     receipts = cursor.fetchall()
 
     member_code = patient["member_code"] or _generate_member_code(patient_id)
-    profile_file_data = load_patient_profile_file(member_code, patient_id)
-    if not profile_file_data:
-        saved = save_patient_profile_file(cursor, patient_id)
-        profile_file_data = saved.get("data", {})
-        conn.commit()
+    profile_file_data = {}
+    if SAVE_MEMBER_JSON_FILES:
+        profile_file_data = load_patient_profile_file(member_code, patient_id)
+        if not profile_file_data:
+            saved = save_patient_profile_file(cursor, patient_id)
+            profile_file_data = saved.get("data", {})
+            conn.commit()
 
     conn.close()
 
@@ -1123,7 +1223,9 @@ def get_patient(patient_id: int):
                 "date": a["appointment_date"],
                 "time": a["appointment_time"],
                 "status": a["status"],
-                "payment_status": a["payment_status"]
+                "payment_status": a["payment_status"],
+                "notes": a["notes"],
+                "google_event_id": a["google_event_id"],
             }
             for a in appointments
         ],
@@ -1160,7 +1262,7 @@ def get_patient(patient_id: int):
     }
 
 @app.put("/patient/{patient_id}")
-def update_patient(patient_id: int, data: PatientUpdate):
+def update_patient(patient_id: int, data: PatientUpdate, _admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1192,7 +1294,7 @@ def update_patient(patient_id: int, data: PatientUpdate):
         )
     )
 
-    save_patient_profile_file(cursor, patient_id)
+    _maybe_save_profile_file(cursor, patient_id)
     conn.commit()
     conn.close()
     return {"message": "Patient updated"}
@@ -1206,7 +1308,8 @@ def upload_treatment(
     doctor: Optional[str] = Form(""),
     appointment_id: Optional[int] = Form(None),
     pain_score: Optional[int] = Form(None),
-    image: UploadFile = File(None)
+    image: UploadFile = File(None),
+    _admin: str = Depends(require_admin),
 ):
     filename = None
 
@@ -1234,13 +1337,13 @@ def upload_treatment(
             (appointment_id,)
         )
 
-    save_patient_profile_file(cursor, patient_id)
+    _maybe_save_profile_file(cursor, patient_id)
     conn.commit()
     conn.close()
     return {"message": "Treatment uploaded"}
 
 @app.get("/treatment/{patient_id}")
-def get_treatments(patient_id: int):
+def get_treatments(patient_id: int, _admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1260,7 +1363,7 @@ def get_treatments(patient_id: int):
     return [dict(r) for r in rows]
 
 @app.post("/followup")
-def add_followup(data: FollowupCreate):
+def add_followup(data: FollowupCreate, _admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1272,13 +1375,13 @@ def add_followup(data: FollowupCreate):
         (data.patient_id, data.date, data.next_followup_date, data.status, data.progress_rating, data.notes)
     )
 
-    save_patient_profile_file(cursor, data.patient_id)
+    _maybe_save_profile_file(cursor, data.patient_id)
     conn.commit()
     conn.close()
     return {"message": "Follow-up added"}
 
 @app.get("/followup/{patient_id}")
-def get_followups(patient_id: int):
+def get_followups(patient_id: int, _admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1299,7 +1402,7 @@ def get_followups(patient_id: int):
 
 @app.get("/dashboard")
 @app.get("/dashboard-data")
-def dashboard_data():
+def dashboard_data(_admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1353,19 +1456,8 @@ def dashboard_data():
         ]
     }
 
-@app.get("/packages")
-def get_packages():
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute("SELECT id, name, service, sessions, price FROM packages")
-    rows = cursor.fetchall()
-    conn.close()
-
-    return [dict(r) for r in rows]
-
 @app.post("/patient-package")
-def add_patient_package(data: PatientPackageCreate):
+def add_patient_package(data: PatientPackageCreate, _admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1377,13 +1469,13 @@ def add_patient_package(data: PatientPackageCreate):
         (data.patient_id, data.package_id, data.purchase_date, data.expiry_date)
     )
 
-    save_patient_profile_file(cursor, data.patient_id)
+    _maybe_save_profile_file(cursor, data.patient_id)
     conn.commit()
     conn.close()
     return {"message": "Package assigned"}
 
 @app.get("/patient-packages/{patient_id}")
-def get_patient_packages(patient_id: int):
+def get_patient_packages(patient_id: int, _admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1425,7 +1517,7 @@ def get_patient_packages(patient_id: int):
     ]
 
 @app.post("/consume-package")
-def consume_package(data: PackageConsume):
+def consume_package(data: PackageConsume, _admin: str = Depends(require_admin)):
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -1460,7 +1552,7 @@ def consume_package(data: PackageConsume):
         "UPDATE patient_packages SET used_sessions = ?, status = ? WHERE id = ?",
         (new_used, new_status, package["id"])
     )
-    save_patient_profile_file(cursor, data.patient_id)
+    _maybe_save_profile_file(cursor, data.patient_id)
     conn.commit()
     conn.close()
 
