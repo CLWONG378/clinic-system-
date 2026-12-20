@@ -14,37 +14,32 @@
 <body>
 
   <header>
-    <h1>樂活醫療 lohas medical</h1>
-    <p>Admin Calendar</p>
+    <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
+    <p data-key="admin_calendar_sub">Admin Calendar</p>
+
+    <div class="language-switch">
+      <button type="button" onclick="changeLanguage('en')">English</button>
+      <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
+      <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
+    </div>
   </header>
 
   <nav>
-    <a href="/admin/dashboard.html">Dashboard</a>
-    <a href="/admin/calendar.html">Calendar</a>
-    <a href="/admin/patients.html">Members</a>
-    <a href="/admin/booking.html">Public Booking</a>
-    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;">Logout</button>
+    <a href="/admin/dashboard.html" data-key="nav_dashboard">Dashboard</a>
+    <a href="/admin/calendar.html" data-key="nav_calendar">Calendar</a>
+    <a href="/admin/patients.html" data-key="nav_members">Members</a>
+    <a href="/admin/packages.html" data-key="nav_packages">Packages</a>
+    <a href="/admin/booking.html" data-key="nav_admin_booking">Admin Booking</a>
+    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer" data-key="nav_public_booking">Public Booking (New Tab)</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;" data-key="btn_logout">Logout</button>
   </nav>
-
-
-
-<header>
-  <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
-  <p data-key="admin_dashboard_sub">營運數據分析</p>
-  <div class="language-switch">
-    <button type="button" onclick="changeLanguage('en')">English</button>
-    <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
-    <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
-  </div>
-</header>
-
 
   <main>
     <div class="calendar-toolbar" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px;">
-      <h2 style="margin: 0;">Appointment Calendar</h2>
+      <h2 style="margin: 0;" data-key="heading_calendar">Appointment Calendar</h2>
 
       <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-        <label for="doctor-filter"><strong>Doctor:</strong></label>
+        <label for="doctor-filter"><strong data-key="filter_doctor">Doctor:</strong></label>
         <select id="doctor-filter">
           <option value="">All Doctors (全部醫師)</option>
           <option value="wong_yat_tak">Dr. Wong Yat Tak (王溢德 醫師)</option>
@@ -108,6 +103,7 @@
 
   <!-- Scripts -->
   <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+  <script src="/assets/js/admin-i18n.js"></script>
   <!-- Absolute static path for JS -->
   <script src="/assets/js/calendar.js"></script>
 

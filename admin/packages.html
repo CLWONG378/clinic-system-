@@ -13,40 +13,34 @@
 <body>
 
   <header>
-    <h1>樂活醫療 lohas medical</h1>
-    <p>套餐管理</p>
+    <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
+    <p data-key="admin_packages_sub">套餐管理</p>
+
+    <div class="language-switch">
+      <button type="button" onclick="changeLanguage('en')">English</button>
+      <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
+      <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
+    </div>
   </header>
 
   <nav>
-    <a href="/admin/dashboard.html">Dashboard</a>
-    <a href="/admin/calendar.html">Calendar</a>
-    <a href="/admin/patients.html">Members</a>
-    <a href="/admin/packages.html">Packages</a>
-    <a href="/admin/booking.html">Public Booking</a>
-    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;">Logout</button>
+    <a href="/admin/dashboard.html" data-key="nav_dashboard">Dashboard</a>
+    <a href="/admin/calendar.html" data-key="nav_calendar">Calendar</a>
+    <a href="/admin/patients.html" data-key="nav_members">Members</a>
+    <a href="/admin/packages.html" data-key="nav_packages">Packages</a>
+    <a href="/admin/booking.html" data-key="nav_admin_booking">Admin Booking</a>
+    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer" data-key="nav_public_booking">Public Booking (New Tab)</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;" data-key="btn_logout">Logout</button>
   </nav>
-
-
-
- <header>
-  <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
-  <p data-key="admin_dashboard_sub">營運數據分析</p>
-  <div class="language-switch">
-    <button type="button" onclick="changeLanguage('en')">English</button>
-    <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
-    <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
-  </div>
-</header>
-
 
   <main>
     <section>
-      <h2>現有套餐列表</h2>
+      <h2 data-key="heading_packages_list">現有套餐列表</h2>
       <div id="packages">Loading...</div>
     </section>
 
     <section>
-      <h2>新增套餐</h2>
+      <h2 data-key="heading_add_package">新增套餐</h2>
       <div id="add-package-form">
         <label for="package-name">套餐名稱</label>
         <input id="package-name" type="text" placeholder="例如：脊柱矯正 10 次套餐">
@@ -70,12 +64,13 @@
         <label for="package-price">價格 (HKD)</label>
         <input id="package-price" type="number" min="0" step="0.01" placeholder="例如：5000">
 
-        <button id="create-package" type="button">新增套餐</button>
+        <button id="create-package" type="button" data-key="btn_create_package">新增套餐</button>
       </div>
     </section>
   </main>
 
-  <!-- Absolute static path for JS -->
+  <!-- Absolute static paths for JS -->
+  <script src="/assets/js/admin-i18n.js"></script>
   <script src="/assets/js/packages.js"></script>
 
 </body>

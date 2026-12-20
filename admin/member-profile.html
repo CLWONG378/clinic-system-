@@ -121,31 +121,26 @@
 <body>
 
   <header>
-    <h1>樂活醫療 lohas medical</h1>
-    <p>Member Profile Management</p>
+    <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
+    <p data-key="admin_profile_sub">Member Profile Management</p>
+
+    <div class="language-switch">
+      <button type="button" onclick="changeLanguage('en')">English</button>
+      <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
+      <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
+    </div>
   </header>
 
   <nav>
-    <a href="/admin/dashboard.html">Dashboard</a>
-    <a href="/admin/calendar.html">Calendar</a>
-    <a href="/admin/patients.html">Members</a>
-    <a href="/admin/member.html">Member Lookup</a>
-    <a href="/admin/about.html">About</a>
-    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;">Logout</button>
+    <a href="/admin/dashboard.html" data-key="nav_dashboard">Dashboard</a>
+    <a href="/admin/calendar.html" data-key="nav_calendar">Calendar</a>
+    <a href="/admin/patients.html" data-key="nav_members">Members</a>
+    <a href="/admin/packages.html" data-key="nav_packages">Packages</a>
+    <a href="/admin/booking.html" data-key="nav_admin_booking">Admin Booking</a>
+    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer" data-key="nav_public_booking">Public Booking (New Tab)</a>
+    <a href="/pages/about.html?admin_login=1">Admin Login</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;" data-key="btn_logout">Logout</button>
   </nav>
-
-
-<header>
-  <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
-  <p data-key="admin_dashboard_sub">營運數據分析</p>
-  <div class="language-switch">
-    <button type="button" onclick="changeLanguage('en')">English</button>
-    <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
-    <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
-  </div>
-</header>
-
-
 
   <main class="profile-wrap">
     <section class="profile-card" id="server-profile-section">
@@ -154,7 +149,7 @@
           <h2 style="margin: 0 0 4px;">會員檔案參數 <span id="member-code-badge"></span></h2>
           <div class="profile-meta" id="profile-file-meta">檔案名稱: NA | 最後更新: NA</div>
         </div>
-        <button type="button" class="btn-save" id="save-profile-params-btn">儲存參數 (Save)</button>
+        <button type="button" class="btn-save" id="save-profile-params-btn" data-key="btn_save_params">儲存參數 (Save)</button>
       </div>
 
       <div class="profile-meta" id="profile-summary-bar">
@@ -334,6 +329,7 @@
     </section>
   </main>
 
+  <script src="/assets/js/admin-i18n.js"></script>
   <script src="/assets/js/member-profile.js"></script>
 </body>
 

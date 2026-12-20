@@ -13,69 +13,66 @@
 <body>
 
   <header>
-    <h1>樂活醫療 lohas medical</h1>
-    <p>營運數據分析</p>
+    <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
+    <p data-key="admin_dashboard_sub">營運數據分析</p>
+
+    <div class="language-switch">
+      <button type="button" onclick="changeLanguage('en')">English</button>
+      <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
+      <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
+    </div>
   </header>
 
   <nav>
-    <a href="/admin/dashboard.html">Dashboard</a>
-    <a href="/admin/calendar.html">Calendar</a>
-    <a href="/admin/patients.html">Members</a>
-    <a href="/admin/booking.html">Public Booking</a>
-    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;">Logout</button>
+    <a href="/admin/dashboard.html" data-key="nav_dashboard">Dashboard</a>
+    <a href="/admin/calendar.html" data-key="nav_calendar">Calendar</a>
+    <a href="/admin/patients.html" data-key="nav_members">Members</a>
+    <a href="/admin/packages.html" data-key="nav_packages">Packages</a>
+    <a href="/admin/booking.html" data-key="nav_admin_booking">Admin Booking</a>
+    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer" data-key="nav_public_booking">Public Booking (New Tab)</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;" data-key="btn_logout">Logout</button>
   </nav>
-
-
-<header>
-  <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
-  <p data-key="admin_dashboard_sub">營運數據分析</p>
-  <div class="language-switch">
-    <button type="button" onclick="changeLanguage('en')">English</button>
-    <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
-    <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
-  </div>
-</header>
-
 
   <main>
     <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px;">
       <h2 style="margin: 0;">Clinic Dashboard</h2>
-      <button id="refresh-dashboard" type="button">重新整理 (Refresh)</button>
+      <button id="refresh-dashboard" type="button" data-key="btn_refresh">重新整理 (Refresh)</button>
     </div>
 
     <div class="dashboard">
       <div class="dashboard-card">
-        <h3>會員總數 (Members)</h3>
+        <h3 data-key="card_members">會員總數 (Members)</h3>
         <p id="total-patients">0</p>
       </div>
 
       <div class="dashboard-card">
-        <h3>有效預約 (Active Bookings)</h3>
+        <h3 data-key="card_bookings">有效預約 (Active Bookings)</h3>
         <p id="total-bookings">0</p>
       </div>
 
       <div class="dashboard-card">
-        <h3>服務記錄 (Treatments)</h3>
+        <h3 data-key="card_treatments">服務記錄 (Treatments)</h3>
         <p id="total-treatments">0</p>
       </div>
 
       <div class="dashboard-card">
-        <h3>跟進記錄 (Follow-ups)</h3>
+        <h3 data-key="card_followups">跟進記錄 (Follow-ups)</h3>
         <p id="total-followups">0</p>
       </div>
 
       <div class="dashboard-card">
-        <h3>已收款項 (Paid HKD)</h3>
+        <h3 data-key="card_paid">已收款項 (Paid HKD)</h3>
         <p id="total-paid-hkd">HK$0</p>
       </div>
     </div>
 
-    <h2>熱門服務 (Popular Services)</h2>
+    <h2 data-key="heading_popular_services">熱門服務 (Popular Services)</h2>
 
     <div id="services">Loading...</div>
   </main>
 
-  <!-- Absolute static path for JS -->
+  <!-- Absolute static paths for JS -->
+  <script src="/assets/js/admin-i18n.js"></script>
   <script src="/assets/js/dashboard.js"></script>
 
 </body>

@@ -11,34 +11,29 @@
 <body>
 
   <header>
-    <h1>樂活醫療 lohas medical</h1>
-    <p>Admin Booking (代客預約)</p>
+    <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
+    <p data-key="admin_booking_sub">Admin Booking (代客預約)</p>
+
+    <div class="language-switch">
+      <button type="button" onclick="changeLanguage('en')">English</button>
+      <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
+      <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
+    </div>
   </header>
 
   <nav>
-    <a href="/admin/dashboard.html">Dashboard</a>
-    <a href="/admin/calendar.html">Calendar</a>
-    <a href="/admin/patients.html">Members</a>
-    <a href="/admin/packages.html">Packages</a>
-    <a href="/admin/booking.html">Admin Booking</a>
-    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer">Public Booking (New Tab)</a>
-    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;">Logout</button>
+    <a href="/admin/dashboard.html" data-key="nav_dashboard">Dashboard</a>
+    <a href="/admin/calendar.html" data-key="nav_calendar">Calendar</a>
+    <a href="/admin/patients.html" data-key="nav_members">Members</a>
+    <a href="/admin/packages.html" data-key="nav_packages">Packages</a>
+    <a href="/admin/booking.html" data-key="nav_admin_booking">Admin Booking</a>
+    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer" data-key="nav_public_booking">Public Booking (New Tab)</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;" data-key="btn_logout">Logout</button>
   </nav>
-
-  <header>
-  <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
-  <p data-key="admin_dashboard_sub">營運數據分析</p>
-  <div class="language-switch">
-    <button type="button" onclick="changeLanguage('en')">English</button>
-    <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
-    <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
-  </div>
-</header>
-
 
   <main>
     <section class="booking-section">
-      <h2>新增預約 (Create Booking as Admin)</h2>
+      <h2 data-key="heading_admin_booking">新增預約 (Create Booking as Admin)</h2>
 
       <form id="admin-booking-form">
         <label for="b-name">姓名 (Name)</label>
@@ -84,13 +79,14 @@
         <label for="b-notes">備註 (Notes)</label>
         <textarea id="b-notes" rows="3"></textarea>
 
-        <button type="submit" style="margin-top: 12px;">提交預約 (Submit)</button>
+        <button type="submit" style="margin-top: 12px;" data-key="btn_submit_booking">提交預約 (Submit)</button>
       </form>
 
       <div id="admin-booking-status" style="margin-top: 14px;"></div>
     </section>
   </main>
 
+  <script src="/assets/js/admin-i18n.js"></script>
   <script>
   (async function () {
     const redirectLogin = () => {
