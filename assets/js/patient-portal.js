@@ -1,10 +1,13 @@
 (function () {
   const STORAGE_KEY = "lohas_patient_portal_session";
+  const MEMBER_SNAPSHOT_KEY = "lohas_member_portal_data";
+  const MEMBER_URL = "/pages/member.html";
 
   const stepPhoneCard = document.getElementById("step-phone-card");
   const stepLoginCard = document.getElementById("step-login-card");
   const stepCreateCard = document.getElementById("step-create-card");
   const profileCard = document.getElementById("patient-profile-card");
+  const paymentBanner = document.getElementById("pt-payment-banner");
 
   const phoneInput = document.getElementById("pt-phone");
   const checkPhoneBtn = document.getElementById("pt-check-phone-btn");
@@ -24,10 +27,6 @@
   const createError = document.getElementById("pt-create-error");
 
   const logoutBtn = document.getElementById("pt-logout-btn");
-  const infoGrid = document.getElementById("pt-info-grid");
-  const apptsBody = document.getElementById("pt-appointments-body");
-  const pkgsBody = document.getElementById("pt-packages-body");
-  const receiptsBody = document.getElementById("pt-receipts-body");
 
   let verifiedPhone = "";
 
@@ -35,14 +34,6 @@
     if (v === null || v === undefined) return "NA";
     const s = String(v).trim();
     return s === "" ? "NA" : s;
-  }
-
-  function esc(v) {
-    return na(v)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
   }
 
   function validatePasswordClient(pw) {
@@ -55,61 +46,17 @@
   }
 
   function showCard(card) {
-    stepPhoneCard.style.display = "none";
-    stepLoginCard.style.display = "none";
-    stepCreateCard.style.display = "none";
-    profileCard.style.display = "none";
-    card.style.display = "block";
+    if (stepPhoneCard) stepPhoneCard.style.display = "none";
+    if (stepLoginCard) stepLoginCard.style.display = "none";
+    if (stepCreateCard) stepCreateCard.style.display = "none";
+    if (profileCard) profileCard.style.display = "none";
+    if (card) card.style.display = "block";
   }
 
-  function renderPortal(data) {
-    const m = data.member || {};
-    const items = [
-      ["會員編號", m.member_code],
-      ["姓名", m.name],
-      ["電話", m.phone],
-      ["電郵", m.email],
-      ["出生日期", m.birthday],
-      ["性別", m.gender],
-    ];
-    infoGrid.innerHTML = items
-      .map(
-        ([label, val]) =>
-          `<div class="info-box"><div class="info-label">${esc(label)}</div><div class="info-value">${esc(val)}</div></div>`
-      )
-      .join("");
-
-    const appts = data.appointments || [];
-    apptsBody.innerHTML = appts.length
-      ? appts
-          .map(
-            (a) =>
-              `<tr><td>${esc(a.service)}</td><td>${esc(a.doctor)}</td><td>${esc(a.appointment_date)}</td><td>${esc(a.appointment_time)}</td><td>${esc(a.status)}</td><td>${esc(a.payment_status)}</td></tr>`
-          )
-          .join("")
-      : '<tr><td colspan="6">NA</td></tr>';
-
-    const pkgs = data.packages || [];
-    pkgsBody.innerHTML = pkgs.length
-      ? pkgs
-          .map(
-            (p) =>
-              `<tr><td>${esc(p.name)}</td><td>${esc(p.used)} / ${esc(p.total)}</td><td>${esc(p.remaining)}</td><td>${esc(p.expiry_date)}</td><td>${esc(p.status)}</td></tr>`
-          )
-          .join("")
-      : '<tr><td colspan="5">NA</td></tr>';
-
-    const receipts = data.receipts || [];
-    receiptsBody.innerHTML = receipts.length
-      ? receipts
-          .map(
-            (r) =>
-              `<tr><td>${esc(r.receipt_no)}</td><td>${esc(r.item_name || r.item_type)}</td><td>${esc(r.amount)} ${esc(r.currency || "HKD")}</td><td>${esc(r.method)}</td><td>${esc(r.issued_at)}</td></tr>`
-          )
-          .join("")
-      : '<tr><td colspan="5">NA</td></tr>';
-
-    showCard(profileCard);
+  function completeLoginAndRedirect(data) {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    sessionStorage.setItem(MEMBER_SNAPSHOT_KEY, JSON.stringify(data));
+    window.location.href = MEMBER_URL;
   }
 
   async function checkPhone(phone) {
@@ -124,6 +71,7 @@
       const res = await fetch("/patient/check-phone", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ phone: cleanPhone }),
       });
       const data = await res.json().catch(() => ({}));
@@ -175,14 +123,14 @@
       const res = await fetch("/patient/login-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ phone: verifiedPhone, password }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.detail || "登入失敗");
       }
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      renderPortal(data);
+      completeLoginAndRedirect(data);
     } catch (err) {
       loginError.textContent = na(err.message);
     }
@@ -216,6 +164,7 @@
       const res = await fetch("/patient/set-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           phone: verifiedPhone,
           password,
@@ -226,8 +175,7 @@
       if (!res.ok) {
         throw new Error(data.detail || "建立密碼失敗");
       }
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      renderPortal(data);
+      completeLoginAndRedirect(data);
     } catch (err) {
       createError.textContent = na(err.message);
     }
@@ -247,22 +195,24 @@
   backFromLoginBtn.addEventListener("click", resetToPhone);
   backFromCreateBtn.addEventListener("click", resetToPhone);
 
-  logoutBtn.addEventListener("click", () => {
-    sessionStorage.removeItem(STORAGE_KEY);
-    phoneInput.value = "";
-    resetToPhone();
-  });
-
-  // Restore rendered read-only snapshot on refresh (never stores raw password)
-  const saved = sessionStorage.getItem(STORAGE_KEY);
-  if (saved) {
-    try {
-      const parsed = JSON.parse(saved);
-      if (parsed && parsed.member) {
-        renderPortal(parsed);
-      }
-    } catch (_) {
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async () => {
       sessionStorage.removeItem(STORAGE_KEY);
-    }
+      sessionStorage.removeItem(MEMBER_SNAPSHOT_KEY);
+      await fetch("/patient/logout", { method: "POST", credentials: "include" }).catch(() => {});
+      phoneInput.value = "";
+      resetToPhone();
+    });
   }
+
+  // Prefill phone from booking payment redirect; never auto-skip patient.html on load
+  const params = new URLSearchParams(window.location.search);
+  const qPhone = (params.get("phone") || "").trim();
+  if (qPhone && phoneInput) {
+    phoneInput.value = qPhone;
+  }
+  if (params.get("from") === "payment" && paymentBanner) {
+    paymentBanner.style.display = "block";
+  }
+  showCard(stepPhoneCard);
 })();
