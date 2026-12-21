@@ -1,122 +1,178 @@
-const tabLoginBtn = document.getElementById("tab-login-btn");
-const tabRegisterBtn = document.getElementById("tab-register-btn");
-const loginForm = document.getElementById("member-login-form");
-const passwordForm = document.getElementById("member-password-form");
-const authMsg = document.getElementById("member-auth-message");
-const resultBox = document.getElementById("member-bookings-result");
+(function () {
+  const SNAPSHOT_KEY = "lohas_member_portal_data";
 
-function escapeHtml(val) {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+  const infoGrid = document.getElementById("m-info-grid");
+  const paymentsBody = document.getElementById("m-payments-body");
+  const packagesBody = document.getElementById("m-packages-body");
+  const logoutBtn = document.getElementById("m-logout-btn");
 
-if (tabLoginBtn && tabRegisterBtn && loginForm && passwordForm) {
-  tabLoginBtn.addEventListener("click", () => {
-    loginForm.style.display = "flex";
-    passwordForm.style.display = "none";
-    if (authMsg) authMsg.innerHTML = "";
-  });
+  const calGrid = document.getElementById("cal-grid");
+  const calLabel = document.getElementById("cal-month-label");
+  const calPrevBtn = document.getElementById("cal-prev-btn");
+  const calNextBtn = document.getElementById("cal-next-btn");
 
-  tabRegisterBtn.addEventListener("click", () => {
-    loginForm.style.display = "none";
-    passwordForm.style.display = "flex";
-    if (authMsg) {
-      authMsg.innerHTML = "<p style='color:#6b7280;'>目前系統尚未啟用會員密碼功能，請使用「登入查看預約」以電話號碼查詢。</p>";
-    }
-    if (resultBox) resultBox.innerHTML = "";
-  });
-}
+  let appointments = [];
+  let currentMonth = new Date();
+  currentMonth.setDate(1);
 
-if (passwordForm) {
-  passwordForm.addEventListener("submit", async function (e) {
-    e.preventDefault();
-    if (authMsg) {
-      authMsg.innerHTML = "<p style='color:#c0392b;'>後端尚未支援 /member/set-password，暫未能設定密碼。</p>";
-    }
-  });
-}
-
-if (loginForm) {
-  // Password input is optional until backend password auth is added
-  const loginPasswordInput = document.getElementById("login-password");
-  if (loginPasswordInput) {
-    loginPasswordInput.required = false;
+  function na(v) {
+    if (v === null || v === undefined) return "NA";
+    const s = String(v).trim();
+    return s === "" ? "NA" : s;
   }
 
-  loginForm.addEventListener("submit", async function (e) {
-    e.preventDefault();
-    const phone = (document.getElementById("login-phone")?.value || "").trim();
+  function esc(v) {
+    return na(v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
 
-    if (authMsg) authMsg.innerHTML = "";
-    if (resultBox) resultBox.innerHTML = "<p>查詢中...</p>";
+  function renderMember(data) {
+    const m = data.member || {};
+    const fields = [
+      ["會員編號", m.member_code],
+      ["姓名", m.name],
+      ["電話", m.phone],
+      ["電郵", m.email],
+      ["出生日期", m.birthday],
+      ["性別", m.gender],
+    ];
+    infoGrid.innerHTML = fields
+      .map(
+        ([k, v]) =>
+          `<div class="info-box"><div class="info-label">${esc(k)}</div><div class="info-value">${esc(v)}</div></div>`
+      )
+      .join("");
 
-    try {
-      const response = await fetch("/member/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ phone }),
-      });
-      const data = await response.json();
-
-      if (!response.ok) {
-        if (resultBox) {
-          resultBox.innerHTML = `<p style='color:#c0392b;'>${escapeHtml(data.detail || "查詢失敗")}</p>`;
-        }
-        return;
-      }
-
-      const member = data.member || {};
-      const appointments = Array.isArray(data.appointments) ? data.appointments : [];
-
-      const rowsHtml = appointments.length
-        ? appointments
-            .map(
-              (a) => `
-              <tr>
-                <td>${escapeHtml(a.appointment_date || "")}</td>
-                <td>${escapeHtml(a.appointment_time || "")}</td>
-                <td>${escapeHtml(a.service || "")}</td>
-                <td>${escapeHtml(a.doctor || "")}</td>
-                <td>${escapeHtml(a.status || "Pending")}</td>
-                <td>${escapeHtml(a.payment_status || "Unpaid")}</td>
-              </tr>
-            `
-            )
-            .join("")
-        : `<tr><td colspan="6" style="text-align:center;">暫無預約記錄 (No bookings found)</td></tr>`;
-
-      if (resultBox) {
-        resultBox.innerHTML = `
-          <div class="member-card">
-            <h3>${escapeHtml(member.name || "會員")} ${member.member_code ? `<span style="font-size:0.9rem;color:#2b7a78;">(${escapeHtml(member.member_code)})</span>` : ""}</h3>
-            <p><strong>電話:</strong> ${escapeHtml(member.phone || "未提供")} ${member.email ? `| <strong>電郵:</strong> ${escapeHtml(member.email)}` : ""}</p>
-            <div style="overflow-x:auto;">
-              <table border="1" cellpadding="8" cellspacing="0" style="width:100%; border-collapse:collapse; margin-top:12px;">
-                <thead>
-                  <tr>
-                    <th>日期</th>
-                    <th>時間</th>
-                    <th>服務</th>
-                    <th>醫生</th>
-                    <th>預約狀態</th>
-                    <th>付款狀態</th>
-                  </tr>
-                </thead>
-                <tbody>${rowsHtml}</tbody>
-              </table>
-            </div>
-          </div>
-        `;
-      }
-    } catch (error) {
-      console.error("Failed to login:", error);
-      if (resultBox) {
-        resultBox.innerHTML = "<p style='color:#c0392b;'>連線失敗，請稍後再試。</p>";
+    appointments = Array.isArray(data.appointments) ? data.appointments : [];
+    const firstAppt = appointments.find((a) => a.appointment_date);
+    if (firstAppt) {
+      const parts = String(firstAppt.appointment_date).split("-");
+      if (parts.length >= 2) {
+        currentMonth = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
       }
     }
+    renderCalendar();
+
+    const payments = Array.isArray(data.payments) && data.payments.length
+      ? data.payments
+      : Array.isArray(data.receipts) ? data.receipts : [];
+
+    paymentsBody.innerHTML = payments.length
+      ? payments
+          .map((p) => {
+            const timeVal = p.paid_at || p.issued_at || p.created_at || "NA";
+            const detail = p.item_name || p.item_type || "NA";
+            const ref = p.transaction_ref ? ` (Ref: ${p.transaction_ref})` : "";
+            const amountText = `${na(p.amount)} ${na(p.currency || "HKD")}`;
+            const dl = p.download_url
+              ? `<a class="dl-link" href="${esc(p.download_url)}" target="_blank" rel="noopener">下載收據</a>`
+              : "NA";
+            return `<tr>
+              <td>${esc(timeVal)}</td>
+              <td>${esc(detail + ref)}</td>
+              <td>${esc(amountText)}</td>
+              <td>${esc(p.method)}</td>
+              <td>${esc(p.status || "Paid")}</td>
+              <td>${dl}</td>
+            </tr>`;
+          })
+          .join("")
+      : '<tr><td colspan="6">NA</td></tr>';
+
+    const pkgs = Array.isArray(data.packages) ? data.packages : [];
+    packagesBody.innerHTML = pkgs.length
+      ? pkgs
+          .map(
+            (p) =>
+              `<tr><td>${esc(p.name)}</td><td>${esc(p.used)} / ${esc(p.total)}</td><td>${esc(p.remaining)}</td><td>${esc(p.expiry_date)}</td><td>${esc(p.status)}</td></tr>`
+          )
+          .join("")
+      : '<tr><td colspan="5">NA</td></tr>';
+  }
+
+  function renderCalendar() {
+    const year = currentMonth.getFullYear();
+    const month = currentMonth.getMonth();
+    calLabel.textContent = `${year}年 ${month + 1}月`;
+
+    const dows = ["日", "一", "二", "三", "四", "五", "六"];
+    const firstDow = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const byDate = {};
+    appointments.forEach((a) => {
+      const key = String(a.appointment_date || "");
+      if (!byDate[key]) byDate[key] = [];
+      byDate[key].push(a);
+    });
+
+    let html = dows.map((d) => `<div class="cal-dow">${d}</div>`).join("");
+    for (let i = 0; i < firstDow; i++) {
+      html += `<div class="cal-day empty"></div>`;
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const mm = String(month + 1).padStart(2, "0");
+      const dd = String(day).padStart(2, "0");
+      const iso = `${year}-${mm}-${dd}`;
+      const dayAppts = byDate[iso] || [];
+      const itemsHtml = dayAppts
+        .map(
+          (a) =>
+            `<div class="cal-appt">${esc(a.appointment_time)} ${esc(a.service)} (${esc(a.status)})</div>`
+        )
+        .join("");
+      html += `<div class="cal-day ${dayAppts.length ? "has-appt" : ""}"><div><strong>${day}</strong></div>${itemsHtml}</div>`;
+    }
+
+    calGrid.innerHTML = html;
+  }
+
+  calPrevBtn.addEventListener("click", () => {
+    currentMonth.setMonth(currentMonth.getMonth() - 1);
+    renderCalendar();
   });
-}
+
+  calNextBtn.addEventListener("click", () => {
+    currentMonth.setMonth(currentMonth.getMonth() + 1);
+    renderCalendar();
+  });
+
+  logoutBtn.addEventListener("click", async () => {
+    sessionStorage.removeItem(SNAPSHOT_KEY);
+    await fetch("/patient/logout", { method: "POST" }).catch(() => {});
+    window.location.href = "/pages/patient.html";
+  });
+
+  async function init() {
+    const saved = sessionStorage.getItem(SNAPSHOT_KEY);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.member) {
+          renderMember(parsed);
+        }
+      } catch (_) {
+        sessionStorage.removeItem(SNAPSHOT_KEY);
+      }
+    }
+
+    try {
+      const res = await fetch("/patient/session", { credentials: "include" });
+      if (!res.ok) {
+        if (!saved) window.location.href = "/pages/patient.html";
+        return;
+      }
+      const fresh = await res.json();
+      sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify(fresh));
+      renderMember(fresh);
+    } catch (_) {
+      if (!saved) window.location.href = "/pages/patient.html";
+    }
+  }
+
+  init();
+})();

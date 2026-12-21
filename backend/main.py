@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import sqlite3
@@ -74,7 +75,7 @@ SERVICE_PRICES_HKD = {
     "online_consultation": 400.0,
 }
 
-# --- Security & Admin Session Config ---
+# --- Security & Session Config ---
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "lohasmedical")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Lohas21857548")
 ADMIN_SESSION_SECRET = os.getenv("ADMIN_SESSION_SECRET") or secrets.token_hex(32)
@@ -82,8 +83,121 @@ ADMIN_COOKIE_NAME = "lohas_admin_session"
 ADMIN_SESSION_TTL_SECONDS = int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "43200"))  # 12 hours
 ADMIN_COOKIE_SECURE = os.getenv("ADMIN_COOKIE_SECURE", "true").lower() == "true"
 
+PATIENT_COOKIE_NAME = "lohas_patient_session"
+PATIENT_SESSION_TTL_SECONDS = int(os.getenv("PATIENT_SESSION_TTL_SECONDS", "2592000"))  # 30 days
+
 # Disable duplicate plaintext JSON profile files on disk by default
 SAVE_MEMBER_JSON_FILES = os.getenv("SAVE_MEMBER_JSON_FILES", "false").lower() == "true"
+
+PASSWORD_POLICY_MSG = (
+    "密碼須至少 8 個字元，並包含大寫字母、小寫字母、數字及特殊符號 "
+    "(Password must be at least 8 chars with uppercase, lowercase, number, and special character)"
+)
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(encoded: str) -> bytes:
+    padding = "=" * (-len(encoded) % 4)
+    return base64.urlsafe_b64decode(encoded + padding)
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Optional, Tuple
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from database import create_tables, get_connection, normalize_phone
+from google_calendar_sync import (
+    sync_booking_to_google_calendar,
+    update_google_calendar_event_status,
+)
+from member_profile_store import (
+    load_patient_profile_file,
+    save_patient_profile_file,
+)
+from receipt_generator import RECEIPTS_DIR, build_receipt_context, generate_receipt_pdf
+
+app = FastAPI(title="LOHAS Medical Clinic System")
+
+# --- Setup Directory Paths ---
+BASE_DIR = Path(__file__).resolve().parent
+ROOT_DIR = BASE_DIR.parent if BASE_DIR.name == "backend" else BASE_DIR
+
+ADMIN_DIR = ROOT_DIR / "admin"
+PAGES_DIR = ROOT_DIR / "pages"
+ASSETS_DIR = ROOT_DIR / "assets"
+UPLOADS_DIR = BASE_DIR / "uploads"
+
+os.makedirs(UPLOADS_DIR, exist_ok=True)
+os.makedirs(RECEIPTS_DIR, exist_ok=True)
+
+# --- CORS Middleware ---
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://127.0.0.1:5500",
+        "http://localhost:5500",
+        "https://lohas.synology.me",
+        "https://lohasmedical.synology.me",
+        "https://www.lohas.com.hk",
+        "http://www.lohas.com.hk",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Initialize database tables and safe migrations on startup
+create_tables()
+
+# Authoritative service consultation fees (HK$)
+SERVICE_PRICES_HKD = {
+    "pain_rehabilitation": 700.0,
+    "spinal_correction": 700.0,
+    "postpartum_recovery": 700.0,
+    "posture_adjustment": 700.0,
+    "foot_treatment": 700.0,
+    "chinese_orthopedics": 500.0,
+    "psychological_consultation": 800.0,
+    "nutrition": 600.0,
+    "online_consultation": 400.0,
+}
+
+# --- Security & Session Config ---
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "lohasmedical")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Lohas21857548")
+ADMIN_SESSION_SECRET = os.getenv("ADMIN_SESSION_SECRET") or secrets.token_hex(32)
+ADMIN_COOKIE_NAME = "lohas_admin_session"
+ADMIN_SESSION_TTL_SECONDS = int(os.getenv("ADMIN_SESSION_TTL_SECONDS", "43200"))  # 12 hours
+ADMIN_COOKIE_SECURE = os.getenv("ADMIN_COOKIE_SECURE", "true").lower() == "true"
+
+PATIENT_COOKIE_NAME = "lohas_patient_session"
+PATIENT_SESSION_TTL_SECONDS = int(os.getenv("PATIENT_SESSION_TTL_SECONDS", "2592000"))  # 30 days
+
+# Disable duplicate plaintext JSON profile files on disk by default
+SAVE_MEMBER_JSON_FILES = os.getenv("SAVE_MEMBER_JSON_FILES", "false").lower() == "true"
+
+PASSWORD_POLICY_MSG = (
+    "密碼須至少 8 個字元，並包含大寫字母、小寫字母、數字及特殊符號 "
+    "(Password must be at least 8 chars with uppercase, lowercase, number, and special character)"
+)
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -129,6 +243,52 @@ def _verify_admin_token(token: Optional[str]) -> Optional[str]:
         return None
 
 
+def _create_patient_token(patient_id: int) -> str:
+    payload = {
+        "pid": int(patient_id),
+        "exp": int(time.time()) + PATIENT_SESSION_TTL_SECONDS,
+    }
+    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(
+        ADMIN_SESSION_SECRET.encode("utf-8"),
+        payload_b64.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    return f"{payload_b64}.{_b64url_encode(sig)}"
+
+
+def _verify_patient_token(token: Optional[str]) -> Optional[int]:
+    if not token or "." not in token:
+        return None
+    try:
+        payload_b64, sig_b64 = token.split(".", 1)
+        expected_sig = hmac.new(
+            ADMIN_SESSION_SECRET.encode("utf-8"),
+            payload_b64.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        if not hmac.compare_digest(_b64url_encode(expected_sig), sig_b64):
+            return None
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return int(payload.get("pid"))
+    except Exception:
+        return None
+
+
+def _set_patient_cookie(response: Response, patient_id: int) -> None:
+    response.set_cookie(
+        key=PATIENT_COOKIE_NAME,
+        value=_create_patient_token(patient_id),
+        max_age=PATIENT_SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=ADMIN_COOKIE_SECURE,
+        path="/",
+    )
+
+
 def require_admin(request: Request) -> str:
     """Blocks unauthenticated API calls to protected admin endpoints."""
     token = request.cookies.get(ADMIN_COOKIE_NAME)
@@ -146,6 +306,142 @@ def _maybe_save_profile_file(cursor, patient_id: int) -> None:
         save_patient_profile_file(cursor, patient_id)
 
 
+def _validate_strong_password(password: str) -> Optional[str]:
+    if not password or len(password) < 8:
+        return PASSWORD_POLICY_MSG
+    if not re.search(r"[A-Z]", password):
+        return PASSWORD_POLICY_MSG
+    if not re.search(r"[a-z]", password):
+        return PASSWORD_POLICY_MSG
+    if not re.search(r"\d", password):
+        return PASSWORD_POLICY_MSG
+    if not re.search(r"[^A-Za-z0-9]", password):
+        return PASSWORD_POLICY_MSG
+    return None
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    iterations = 200_000
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
+    return f"pbkdf2_sha256${iterations}${salt}${dk.hex()}"
+
+
+def _verify_password(password: str, stored_hash: Optional[str]) -> bool:
+    if not stored_hash:
+        return False
+    try:
+        algo, iter_str, salt, expected_hex = stored_hash.split("$", 3)
+        if algo != "pbkdf2_sha256":
+            return False
+        iterations = int(iter_str)
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations)
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    except Exception:
+        return False
+
+
+def _build_patient_portal_payload(cursor, patient_row) -> dict:
+    pid = patient_row["id"]
+
+    cursor.execute(
+        """
+        SELECT id, service, doctor, appointment_date, appointment_time, status, payment_status
+        FROM appointments
+        WHERE patient_id = ?
+        ORDER BY appointment_date DESC, appointment_time DESC
+        """,
+        (pid,),
+    )
+    appointments = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute(
+        """
+        SELECT
+            pp.id, pkg.name, pkg.service, pkg.sessions, pp.used_sessions,
+            pp.purchase_date, pp.expiry_date, pp.status
+        FROM patient_packages pp
+        JOIN packages pkg ON pkg.id = pp.package_id
+        WHERE pp.patient_id = ?
+        ORDER BY pp.id DESC
+        """,
+        (pid,),
+    )
+    packages = [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "service": r["service"],
+            "total": r["sessions"],
+            "used": r["used_sessions"],
+            "remaining": r["sessions"] - r["used_sessions"],
+            "purchase_date": r["purchase_date"],
+            "expiry_date": r["expiry_date"],
+            "status": r["status"],
+        }
+        for r in cursor.fetchall()
+    ]
+
+    cursor.execute(
+        """
+        SELECT
+            pay.id, pay.appointment_id, pay.item_type, pay.item_name,
+            pay.amount, pay.currency, pay.method, pay.transaction_ref,
+            pay.status, pay.paid_at, pay.created_at,
+            r.id AS receipt_id, r.receipt_no
+        FROM payments pay
+        LEFT JOIN receipts r
+          ON r.payment_id = pay.id
+          OR (r.payment_id IS NULL AND r.appointment_id IS NOT NULL AND r.appointment_id = pay.appointment_id)
+        WHERE pay.patient_id = ?
+        ORDER BY pay.id DESC
+        """,
+        (pid,),
+    )
+    payments = [
+        {
+            **dict(r),
+            "download_url": f"/receipt/{r['receipt_id']}/download" if r["receipt_id"] else None,
+        }
+        for r in cursor.fetchall()
+    ]
+
+    cursor.execute(
+        """
+        SELECT r.id, r.receipt_no, r.item_type, r.item_name, r.amount, r.currency,
+               r.method, p.status, r.issued_at
+        FROM receipts r
+        LEFT JOIN payments p ON r.payment_id = p.id
+        WHERE r.patient_id = ?
+        ORDER BY r.id DESC
+        """,
+        (pid,),
+    )
+    receipts = [
+        {
+            **dict(r),
+            "download_url": f"/receipt/{r['id']}/download",
+        }
+        for r in cursor.fetchall()
+    ]
+
+    return {
+        "member": {
+            "member_code": patient_row["member_code"] or "NA",
+            "name": patient_row["name"] or "NA",
+            "phone": patient_row["phone"] or "NA",
+            "email": patient_row["email"] or "NA",
+            "birthday": patient_row["birthday"] or "NA",
+            "gender": patient_row["gender"] or "NA",
+            "created_at": patient_row["created_at"] or "NA",
+        },
+        "appointments": appointments,
+        "packages": packages,
+        "payments": payments,
+        "receipts": receipts,
+    }
+
+
 # --- Pydantic Data Models ---
 
 class AdminLoginRequest(BaseModel):
@@ -156,6 +452,23 @@ class MemberLoginRequest(BaseModel):
     phone: Optional[str] = ""
     email: Optional[str] = ""
     member_code: Optional[str] = ""
+
+class PatientPortalLoginRequest(BaseModel):
+    phone: Optional[str] = ""
+    email: Optional[str] = ""
+    member_code: Optional[str] = ""
+
+class PatientPhoneCheckRequest(BaseModel):
+    phone: str
+
+class PatientPasswordLoginRequest(BaseModel):
+    phone: str
+    password: str
+
+class PatientSetPasswordRequest(BaseModel):
+    phone: str
+    password: str
+    confirm_password: Optional[str] = ""
 
 class PackageCreate(BaseModel):
     name: str
@@ -607,6 +920,213 @@ def create_booking(booking: Booking):
         "receipt": receipt_info,
     }
 
+@app.post("/patient/check-phone")
+def patient_check_phone(data: PatientPhoneCheckRequest):
+    phone_norm = normalize_phone(data.phone or "")
+    if not phone_norm:
+        raise HTTPException(status_code=400, detail="請輸入有效電話號碼 (Valid phone required)")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT id, name, member_code, password_hash
+        FROM patients
+        WHERE phone_normalized = ?
+        LIMIT 1
+        """,
+        (phone_norm,),
+    )
+    row = cursor.fetchone()
+    conn.close()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="找不到此電話的會員記錄 (Member not found)")
+
+    return {
+        "exists": True,
+        "has_password": bool(row["password_hash"]),
+        "member_code": row["member_code"] or "NA",
+        "masked_name": (row["name"][0] + "**") if row["name"] else "NA",
+    }
+
+@app.post("/patient/login-password")
+def patient_login_password(data: PatientPasswordLoginRequest, response: Response):
+    phone_norm = normalize_phone(data.phone or "")
+    if not phone_norm or not data.password:
+        raise HTTPException(status_code=400, detail="請輸入電話號碼及密碼")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT id, member_code, name, phone, email, birthday, gender, created_at, password_hash
+        FROM patients
+        WHERE phone_normalized = ?
+        LIMIT 1
+        """,
+        (phone_norm,),
+    )
+    patient = cursor.fetchone()
+
+    if not patient:
+        conn.close()
+        raise HTTPException(status_code=404, detail="找不到會員記錄")
+
+    if not patient["password_hash"]:
+        conn.close()
+        raise HTTPException(status_code=409, detail="此帳號尚未設定密碼，請先建立密碼")
+
+    if not _verify_password(data.password, patient["password_hash"]):
+        conn.close()
+        raise HTTPException(status_code=401, detail="密碼錯誤 (Incorrect password)")
+
+    payload = _build_patient_portal_payload(cursor, patient)
+    conn.close()
+    _set_patient_cookie(response, patient["id"])
+    return payload
+
+@app.post("/patient/set-password")
+def patient_set_password(data: PatientSetPasswordRequest, response: Response):
+    phone_norm = normalize_phone(data.phone or "")
+    if not phone_norm:
+        raise HTTPException(status_code=400, detail="請輸入有效電話號碼")
+
+    if data.confirm_password and data.password != data.confirm_password:
+        raise HTTPException(status_code=400, detail="兩次輸入的密碼不一致")
+
+    policy_err = _validate_strong_password(data.password or "")
+    if policy_err:
+        raise HTTPException(status_code=400, detail=policy_err)
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT id, member_code, name, phone, email, birthday, gender, created_at, password_hash
+        FROM patients
+        WHERE phone_normalized = ?
+        LIMIT 1
+        """,
+        (phone_norm,),
+    )
+    patient = cursor.fetchone()
+
+    if not patient:
+        conn.close()
+        raise HTTPException(status_code=404, detail="找不到會員記錄")
+
+    if patient["password_hash"]:
+        conn.close()
+        raise HTTPException(status_code=409, detail="此電話已設定密碼，請直接輸入密碼登入")
+
+    new_hash = _hash_password(data.password)
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    cursor.execute(
+        """
+        UPDATE patients
+        SET password_hash = ?, password_updated_at = ?
+        WHERE id = ?
+        """,
+        (new_hash, now_iso, patient["id"]),
+    )
+    conn.commit()
+
+    payload = _build_patient_portal_payload(cursor, patient)
+    conn.close()
+    _set_patient_cookie(response, patient["id"])
+    return payload
+
+@app.get("/patient/session")
+def patient_session(request: Request):
+    pid = _verify_patient_token(request.cookies.get(PATIENT_COOKIE_NAME))
+    if not pid:
+        raise HTTPException(status_code=401, detail="Patient login required")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT id, member_code, name, phone, email, birthday, gender, created_at
+        FROM patients
+        WHERE id = ?
+        """,
+        (pid,),
+    )
+    patient = cursor.fetchone()
+    if not patient:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    payload = _build_patient_portal_payload(cursor, patient)
+    conn.close()
+    return payload
+
+@app.post("/patient/logout")
+def patient_logout(response: Response):
+    response.delete_cookie(key=PATIENT_COOKIE_NAME, path="/")
+    return {"message": "Logged out"}
+
+@app.post("/patient/portal-login")
+def patient_portal_login(data: PatientPortalLoginRequest):
+    phone_norm = normalize_phone(data.phone or "")
+    clean_email = (data.email or "").strip().lower()
+    clean_code = (data.member_code or "").strip().upper()
+
+    if not phone_norm and not clean_email and not clean_code:
+        raise HTTPException(
+            status_code=400,
+            detail="請輸入電話號碼、電郵或會員編號 (Phone, email, or member code required)",
+        )
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    patient = None
+    if phone_norm:
+        cursor.execute(
+            """
+            SELECT id, member_code, name, phone, email, birthday, gender, created_at
+            FROM patients
+            WHERE phone_normalized = ?
+            LIMIT 1
+            """,
+            (phone_norm,),
+        )
+        patient = cursor.fetchone()
+
+    if not patient and clean_email:
+        cursor.execute(
+            """
+            SELECT id, member_code, name, phone, email, birthday, gender, created_at
+            FROM patients
+            WHERE LOWER(email) = ?
+            LIMIT 1
+            """,
+            (clean_email,),
+        )
+        patient = cursor.fetchone()
+
+    if not patient and clean_code:
+        cursor.execute(
+            """
+            SELECT id, member_code, name, phone, email, birthday, gender, created_at
+            FROM patients
+            WHERE UPPER(member_code) = ?
+            LIMIT 1
+            """,
+            (clean_code,),
+        )
+        patient = cursor.fetchone()
+
+    if not patient:
+        conn.close()
+        raise HTTPException(status_code=404, detail="找不到會員記錄 (Member not found)")
+
+    payload = _build_patient_portal_payload(cursor, patient)
+    conn.close()
+    return payload
+
 @app.post("/member/login")
 def member_login(data: MemberLoginRequest):
     return get_member_bookings(
@@ -858,15 +1378,26 @@ def record_payment_and_receipt(data: DirectPaymentCreate, _admin: str = Depends(
     }
 
 @app.get("/receipt/{receipt_id}/download")
-def download_receipt(receipt_id: int, _admin: str = Depends(require_admin)):
+def download_receipt(receipt_id: int, request: Request):
+    admin_user = _verify_admin_token(request.cookies.get(ADMIN_COOKIE_NAME))
+    patient_id = _verify_patient_token(request.cookies.get(PATIENT_COOKIE_NAME))
+    if not admin_user and not patient_id:
+        raise HTTPException(status_code=401, detail="Login required")
+
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT receipt_no, file_path FROM receipts WHERE id = ?", (receipt_id,))
+    cursor.execute(
+        "SELECT patient_id, receipt_no, file_path FROM receipts WHERE id = ?",
+        (receipt_id,),
+    )
     row = cursor.fetchone()
     conn.close()
 
     if not row:
         raise HTTPException(status_code=404, detail="Receipt not found")
+
+    if not admin_user and int(row["patient_id"]) != int(patient_id):
+        raise HTTPException(status_code=403, detail="Forbidden")
 
     full_path = (RECEIPTS_DIR / row["file_path"]).resolve()
     if not str(full_path).startswith(str(RECEIPTS_DIR.resolve())) or not full_path.exists():

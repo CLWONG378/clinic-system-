@@ -49,6 +49,8 @@ def create_tables():
         address TEXT,
         medical_history TEXT,
         notes TEXT,
+        password_hash TEXT,
+        password_updated_at TEXT,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
     """)
@@ -179,6 +181,8 @@ def create_tables():
     _ensure_column(cursor, "patients", "member_code", "TEXT")
     _ensure_column(cursor, "patients", "phone_normalized", "TEXT")
     _ensure_column(cursor, "patients", "medical_history", "TEXT")
+    _ensure_column(cursor, "patients", "password_hash", "TEXT")
+    _ensure_column(cursor, "patients", "password_updated_at", "TEXT")
     _ensure_column(cursor, "patients", "created_at", "TEXT")
 
     _ensure_column(cursor, "appointments", "doctor", "TEXT DEFAULT ''")

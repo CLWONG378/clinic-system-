@@ -4,81 +4,100 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>會員登入及預約查詢 - 樂活醫療 lohas medical</title>
-
+  <title>會員中心 - 樂活醫療 lohas medical</title>
   <link rel="stylesheet" href="/assets/css/style.css">
+  <style>
+    .member-wrap { max-width: 1080px; margin: 24px auto; padding: 0 16px; }
+    .member-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+    .member-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .member-badge { font-size: 0.85rem; background: #eef6f6; color: #2b7a78; padding: 4px 10px; border-radius: 999px; }
+    .member-btn { padding: 8px 14px; background: #6b7280; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 14px; }
+    .info-box { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; }
+    .info-label { font-size: 0.8rem; color: #6b7280; }
+    .info-value { font-size: 1rem; font-weight: 600; color: #111827; margin-top: 4px; }
+
+    .cal-controls { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+    .cal-dow { text-align: center; font-weight: 600; font-size: 0.85rem; color: #4b5563; padding: 6px 0; }
+    .cal-day { min-height: 86px; border: 1px solid #e5e7eb; border-radius: 6px; padding: 6px; background: #fafafa; font-size: 0.82rem; }
+    .cal-day.empty { background: #f3f4f6; color: #9ca3af; }
+    .cal-day.has-appt { background: #f0fdfa; border-color: #99f6e4; }
+    .cal-appt { margin-top: 4px; padding: 3px 5px; border-radius: 4px; background: #2b7a78; color: #fff; font-size: 0.75rem; line-height: 1.25; }
+
+    .member-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    .member-table th, .member-table td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; }
+    .member-table th { background: #f9fafb; }
+    .dl-link { color: #2b7a78; font-weight: 600; text-decoration: none; }
+    .dl-link:hover { text-decoration: underline; }
+  </style>
 </head>
 
 <body>
-
   <header>
-    <img src="/assets/images/logo.png" alt="樂活醫療 lohas medical logo">
-    <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
-    <p data-key="tagline">以愛為本 用心服務</p>
-
-    <div class="language-switch">
-      <button type="button" onclick="changeLanguage('en')">English</button>
-      <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
-      <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
-    </div>
+    <h1>樂活醫療 lohas medical</h1>
+    <p>會員中心（唯讀檢視）</p>
   </header>
 
   <nav>
-    <a href="/index.html" data-key="home">Home</a>
-    <a href="/pages/about.html" data-key="about">About</a>
-    <a href="/pages/services.html" data-key="services">Services</a>
-    <a href="/pages/contact.html" data-key="contact">Contact</a>
-    <a href="/pages/booking.html" data-key="booking">Book Appointment</a>
-    <a href="/admin/member.html" class="nav-login-link" data-key="member_login">Login</a>
+    <a href="/index.html">Home</a>
+    <a href="/pages/about.html">About</a>
+    <a href="/pages/services.html">Services</a>
+    <a href="/pages/booking.html">Book Appointment</a>
+    <a href="/pages/member.html">My Account</a>
   </nav>
 
-  <main>
-    <section class="booking-section">
-      <h2>會員帳戶登入 (Member Account Login)</h2>
-      <p>請以登記電話號碼及密碼登入，查看您的私人預約記錄。</p>
-
-      <div style="display:flex; gap:10px; margin-bottom:18px; flex-wrap:wrap;">
-        <button type="button" id="tab-login-btn">登入查看預約</button>
-        <button type="button" id="tab-register-btn" style="background:#4FC3F7;">首次設定 / 更改密碼</button>
+  <main class="member-wrap">
+    <section class="member-card">
+      <div class="member-top">
+        <div>
+          <h2 style="margin: 0;">個人會員資料</h2>
+          <span class="member-badge">唯讀模式 (Read-Only)</span>
+        </div>
+        <button type="button" id="m-logout-btn" class="member-btn">登出</button>
       </div>
+      <div class="info-grid" id="m-info-grid"></div>
+    </section>
 
-      <!-- Login Form -->
-      <form id="member-login-form">
-        <label for="login-phone">電話號碼 (Login Phone)</label>
-        <input id="login-phone" type="tel" placeholder="例如: 91234567" autocomplete="tel" required>
+    <section class="member-card">
+      <div class="cal-controls">
+        <h2 style="margin: 0; margin-right: auto;">預約日曆</h2>
+        <button type="button" id="cal-prev-btn" class="member-btn">上月</button>
+        <strong id="cal-month-label"></strong>
+        <button type="button" id="cal-next-btn" class="member-btn">下月</button>
+      </div>
+      <div class="cal-grid" id="cal-grid"></div>
+    </section>
 
-        <label for="login-password">密碼 (Password)</label>
-        <input id="login-password" type="password" placeholder="請輸入密碼" autocomplete="current-password" required>
+    <section class="member-card">
+      <h2 style="margin-top: 0;">付款記錄及收據下載</h2>
+      <table class="member-table">
+        <thead>
+          <tr>
+            <th>付款時間</th>
+            <th>項目 / 詳情</th>
+            <th>金額</th>
+            <th>付款方式</th>
+            <th>狀態</th>
+            <th>收據</th>
+          </tr>
+        </thead>
+        <tbody id="m-payments-body"></tbody>
+      </table>
+    </section>
 
-        <button type="submit" id="login-submit-btn">登入 (Login)</button>
-      </form>
-
-      <!-- Create / Change Password Form -->
-      <form id="member-password-form" style="display:none;">
-        <label for="reg-phone">登記電話號碼 (Registered Phone)</label>
-        <input id="reg-phone" type="tel" placeholder="例如: 91234567" autocomplete="tel" required>
-
-        <label for="reg-current-password">現有密碼 (如曾設定請填寫)</label>
-        <input id="reg-current-password" type="password" placeholder="首次設定可留空" autocomplete="current-password">
-
-        <label for="reg-new-password">新密碼 (至少 6 個字元)</label>
-        <input id="reg-new-password" type="password" placeholder="請設定密碼" autocomplete="new-password" required>
-
-        <button type="submit" id="reg-submit-btn">儲存密碼 (Save Password)</button>
-      </form>
-
-      <div id="member-auth-message" style="margin-top: 16px;"></div>
-      <div id="member-bookings-result" style="margin-top: 20px;"></div>
+    <section class="member-card">
+      <h2 style="margin-top: 0;">療程套票</h2>
+      <table class="member-table">
+        <thead>
+          <tr><th>套票名稱</th><th>已用</th><th>剩餘</th><th>到期日</th><th>狀態</th></tr>
+        </thead>
+        <tbody id="m-packages-body"></tbody>
+      </table>
     </section>
   </main>
 
-  <footer>
-    <p>&copy; 2026 樂活醫療 lohas medical. All rights reserved.</p>
-  </footer>
-
-  <script src="/assets/js/script.js"></script>
   <script src="/assets/js/member-portal.js"></script>
-
 </body>
 
 </html>
