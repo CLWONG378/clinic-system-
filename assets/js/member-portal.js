@@ -1,6 +1,8 @@
 (function () {
   const SNAPSHOT_KEY = "lohas_member_portal_data";
+  const LOGIN_URL = "/pages/patient.html";
 
+  const mainEl = document.querySelector(".member-wrap");
   const infoGrid = document.getElementById("m-info-grid");
   const paymentsBody = document.getElementById("m-payments-body");
   const packagesBody = document.getElementById("m-packages-body");
@@ -15,6 +17,10 @@
   let currentMonth = new Date();
   currentMonth.setDate(1);
 
+  if (mainEl) {
+    mainEl.style.display = "none";
+  }
+
   function na(v) {
     if (v === null || v === undefined) return "NA";
     const s = String(v).trim();
@@ -27,6 +33,11 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function redirectToLogin() {
+    sessionStorage.removeItem(SNAPSHOT_KEY);
+    window.location.replace(LOGIN_URL);
   }
 
   function renderMember(data) {
@@ -56,9 +67,12 @@
     }
     renderCalendar();
 
-    const payments = Array.isArray(data.payments) && data.payments.length
-      ? data.payments
-      : Array.isArray(data.receipts) ? data.receipts : [];
+    const payments =
+      Array.isArray(data.payments) && data.payments.length
+        ? data.payments
+        : Array.isArray(data.receipts)
+          ? data.receipts
+          : [];
 
     paymentsBody.innerHTML = payments.length
       ? payments
@@ -143,34 +157,28 @@
 
   logoutBtn.addEventListener("click", async () => {
     sessionStorage.removeItem(SNAPSHOT_KEY);
-    await fetch("/patient/logout", { method: "POST" }).catch(() => {});
-    window.location.href = "/pages/patient.html";
+    await fetch("/patient/logout", {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => {});
+    window.location.replace(LOGIN_URL);
   });
 
   async function init() {
-    const saved = sessionStorage.getItem(SNAPSHOT_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed.member) {
-          renderMember(parsed);
-        }
-      } catch (_) {
-        sessionStorage.removeItem(SNAPSHOT_KEY);
-      }
-    }
-
     try {
       const res = await fetch("/patient/session", { credentials: "include" });
       if (!res.ok) {
-        if (!saved) window.location.href = "/pages/patient.html";
+        redirectToLogin();
         return;
       }
       const fresh = await res.json();
       sessionStorage.setItem(SNAPSHOT_KEY, JSON.stringify(fresh));
       renderMember(fresh);
+      if (mainEl) {
+        mainEl.style.display = "block";
+      }
     } catch (_) {
-      if (!saved) window.location.href = "/pages/patient.html";
+      redirectToLogin();
     }
   }
 

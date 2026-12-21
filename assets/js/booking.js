@@ -209,18 +209,15 @@ function renderBookingConfirmation(result) {
                     `
                     : `<p>您已選擇到診付款，完成付款後可於診所或會員資料下載電子收據。</p>`
             }
+            <p style="margin-top: 10px; color: #4b5563;">正在前往會員登入頁查看記錄及收據...</p>
         </div>
     `;
 
     resultBox.scrollIntoView({ behavior: "smooth" });
-
-    if (hasReceipt) {
-        triggerReceiptDownload(downloadUrl, `${receiptNo}.pdf`);
-    }
 }
 
 /**
- * Form Submit Handler with Fetch API + Auto Fee + Auto PDF Receipt
+ * Form Submit Handler with Fetch API + Auto Fee + Redirect to patient.html after payment
  */
 async function handleBookingSubmit(event) {
     event.preventDefault();
@@ -284,6 +281,7 @@ async function handleBookingSubmit(event) {
             headers: {
                 "Content-Type": "application/json"
             },
+            credentials: "include",
             body: JSON.stringify(booking)
         });
 
@@ -299,8 +297,10 @@ async function handleBookingSubmit(event) {
         }
 
         const result = await response.json();
+        const submittedPhone = booking.phone;
+        const isPaid = payNow || String(result.payment_status || "").toLowerCase() === "paid";
 
-        // Render confirmation card + trigger instant PDF receipt download
+        // Render confirmation card
         renderBookingConfirmation(result);
 
         // Reset form state on success
@@ -312,6 +312,13 @@ async function handleBookingSubmit(event) {
         if (paymentFields) paymentFields.style.display = "block";
         updateSelectedServicePrice();
         generateTimeSlots("09:00", "18:00", 30, []);
+
+        if (isPaid) {
+            const qPhone = encodeURIComponent(submittedPhone || "");
+            setTimeout(() => {
+                window.location.href = `/pages/patient.html?phone=${qPhone}&from=payment`;
+            }, 1200);
+        }
 
     } catch (error) {
         console.error("Booking error:", error);
