@@ -171,7 +171,7 @@
 
   <header>
     <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
-    <p data-key="admin_profile_sub">Member Profile Management</p>
+    <p data-key="admin_profile_sub">會員檔案管理</p>
 
     <div class="language-switch">
       <button type="button" onclick="changeLanguage('en')">English</button>
@@ -181,14 +181,14 @@
   </header>
 
   <nav>
-    <a href="/admin/dashboard.html" data-key="nav_dashboard">Dashboard</a>
-    <a href="/admin/calendar.html" data-key="nav_calendar">Calendar</a>
-    <a href="/admin/packages.html" data-key="nav_packages">Packages</a>
-    <a href="/admin/member-profile.html" data-key="nav_member_profile">Member Profile</a>
-    <a href="/admin/booking.html" data-key="nav_admin_booking">Admin Booking</a>
-    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer" data-key="nav_public_booking">Public Booking (New Tab)</a>
-    <a href="/pages/about.html?admin_login=1">Admin Login</a>
-    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;" data-key="btn_logout">Logout</button>
+    <a href="/admin/dashboard.html" data-key="nav_dashboard">儀表板</a>
+    <a href="/admin/calendar.html" data-key="nav_calendar">日曆</a>
+    <a href="/admin/packages.html" data-key="nav_packages">套餐管理</a>
+    <a href="/admin/member-profile.html" data-key="nav_member_profile">會員檔案</a>
+    <a href="/admin/booking.html" data-key="nav_admin_booking">後台預約</a>
+    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer" data-key="nav_public_booking">前台預約 (新分頁)</a>
+    <a href="/pages/about.html?admin_login=1" data-key="nav_admin_login">管理員登入</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;" data-key="btn_logout">登出</button>
   </nav>
 
   <main class="profile-wrap">
@@ -196,17 +196,17 @@
     <section class="profile-card" id="member-directory-section">
       <div class="profile-header-bar">
         <div>
-          <h2 style="margin: 0 0 4px;">所有會員列表 (Select Member)</h2>
+          <h2 style="margin: 0 0 4px;" data-key="heading_all_members">所有會員列表 (點選會員)</h2>
           <div class="profile-meta" id="member-directory-count">載入中...</div>
         </div>
-        <button type="button" class="btn-secondary" id="member-refresh-btn">重新載入</button>
+        <button type="button" class="btn-secondary" id="member-refresh-btn" data-key="btn_refresh">重新載入</button>
       </div>
 
       <div class="member-toolbar">
         <div class="member-search-group">
-          <input class="param-input" id="member-search-input" type="text" placeholder="搜尋姓名 / 電話 / 會員編號" style="max-width: 340px;">
-          <button type="button" class="btn-save" id="member-search-btn">搜尋</button>
-          <button type="button" class="btn-secondary" id="member-clear-btn">全部顯示</button>
+          <input class="param-input" id="member-search-input" type="text" data-placeholder-key="member_search_placeholder" placeholder="搜尋姓名 / 電話 / 會員編號" style="max-width: 340px;">
+          <button type="button" class="btn-save" id="member-search-btn" data-key="btn_search">搜尋</button>
+          <button type="button" class="btn-secondary" id="member-clear-btn" data-key="btn_show_all">全部顯示</button>
         </div>
       </div>
 
@@ -214,11 +214,11 @@
         <table class="data-table">
           <thead>
             <tr>
-              <th>會員編號</th>
-              <th>姓名</th>
-              <th>電話</th>
-              <th>電郵</th>
-              <th>操作</th>
+              <th data-key="th_member_code">會員編號</th>
+              <th data-key="th_name">姓名</th>
+              <th data-key="th_phone">電話</th>
+              <th data-key="th_email">電郵</th>
+              <th data-key="th_action">操作</th>
             </tr>
           </thead>
           <tbody id="member-directory-tbody">
@@ -232,10 +232,10 @@
     <section class="profile-card" id="server-profile-section">
       <div class="profile-header-bar">
         <div>
-          <h2 style="margin: 0 0 4px;">會員檔案參數 <span id="member-code-badge"></span></h2>
+          <h2 style="margin: 0 0 4px;"><span data-key="heading_member_params">會員檔案參數</span> <span id="member-code-badge"></span></h2>
           <div class="profile-meta" id="profile-file-meta">檔案名稱: NA | 最後更新: NA</div>
         </div>
-        <button type="button" class="btn-save" id="save-profile-params-btn" data-key="btn_save_params">儲存參數 (Save)</button>
+        <button type="button" class="btn-save" id="save-profile-params-btn" data-key="btn_save_params">儲存參數</button>
       </div>
 
       <div class="profile-meta" id="profile-summary-bar">
@@ -244,31 +244,31 @@
 
       <div class="param-grid">
         <div class="param-field">
-          <label class="param-label" for="p-name">姓名 (Name)</label>
+          <label class="param-label" for="p-name" data-key="lbl_name">姓名</label>
           <span class="param-current" id="cur-name">目前: NA</span>
           <input class="param-input" id="p-name" type="text">
         </div>
 
         <div class="param-field">
-          <label class="param-label" for="p-phone">電話 (Phone)</label>
+          <label class="param-label" for="p-phone" data-key="lbl_phone">電話</label>
           <span class="param-current" id="cur-phone">目前: NA</span>
           <input class="param-input" id="p-phone" type="text">
         </div>
 
         <div class="param-field">
-          <label class="param-label" for="p-email">電郵 (Email)</label>
+          <label class="param-label" for="p-email" data-key="lbl_email">電郵</label>
           <span class="param-current" id="cur-email">目前: NA</span>
           <input class="param-input" id="p-email" type="text">
         </div>
 
         <div class="param-field">
-          <label class="param-label" for="p-birthday">出生日期 (Birthday)</label>
+          <label class="param-label" for="p-birthday" data-key="lbl_birthday">出生日期</label>
           <span class="param-current" id="cur-birthday">目前: NA</span>
           <input class="param-input" id="p-birthday" type="date">
         </div>
 
         <div class="param-field">
-          <label class="param-label" for="p-gender">性別 (Gender)</label>
+          <label class="param-label" for="p-gender" data-key="lbl_gender">性別</label>
           <span class="param-current" id="cur-gender">目前: NA</span>
           <select class="param-select" id="p-gender">
             <option value="">NA</option>
@@ -279,19 +279,19 @@
         </div>
 
         <div class="param-field">
-          <label class="param-label" for="p-address">地址 (Address)</label>
+          <label class="param-label" for="p-address" data-key="lbl_address">地址</label>
           <span class="param-current" id="cur-address">目前: NA</span>
           <input class="param-input" id="p-address" type="text">
         </div>
 
         <div class="param-field full-width">
-          <label class="param-label" for="p-medical-history">病歷 / 過敏史 (Medical History)</label>
+          <label class="param-label" for="p-medical-history" data-key="lbl_medical_history">病歷 / 過敏史</label>
           <span class="param-current" id="cur-medical-history">目前: NA</span>
           <textarea class="param-textarea" id="p-medical-history"></textarea>
         </div>
 
         <div class="param-field full-width">
-          <label class="param-label" for="p-notes">備註 (Notes)</label>
+          <label class="param-label" for="p-notes" data-key="lbl_notes">備註</label>
           <span class="param-current" id="cur-notes">目前: NA</span>
           <textarea class="param-textarea" id="p-notes"></textarea>
         </div>
@@ -301,18 +301,18 @@
     </section>
 
     <section class="profile-card">
-      <h3 style="margin-top: 0;">預約記錄 (Appointments)</h3>
+      <h3 style="margin-top: 0;" data-key="heading_appointments">預約記錄</h3>
       <table class="data-table section-table">
         <thead>
           <tr>
             <th>ID</th>
-            <th>服務</th>
-            <th>醫師</th>
-            <th>日期</th>
-            <th>時間</th>
-            <th>狀態</th>
-            <th>付款</th>
-            <th>備註</th>
+            <th data-key="th_service">服務</th>
+            <th data-key="th_doctor">醫師</th>
+            <th data-key="th_date">日期</th>
+            <th data-key="th_time">時間</th>
+            <th data-key="th_status">狀態</th>
+            <th data-key="th_payment">付款</th>
+            <th data-key="th_notes">備註</th>
           </tr>
         </thead>
         <tbody id="appointments-tbody">
@@ -322,7 +322,7 @@
     </section>
 
     <section class="profile-card">
-      <h3 style="margin-top: 0;">付款與收據記錄 (Payments &amp; Receipts)</h3>
+      <h3 style="margin-top: 0;" data-key="heading_payments_receipts">付款與收據記錄</h3>
       <div class="inline-form-grid">
         <select class="param-select" id="pay-item-type">
           <option value="treatment">治療項目 (Treatment)</option>
@@ -341,18 +341,18 @@
         <input class="param-input" id="pay-method" type="text" placeholder="付款方式 (e.g. FPS)">
         <input class="param-input" id="pay-ref" type="text" placeholder="交易參考編號">
         <input class="param-input" id="pay-diagnosis" type="text" placeholder="診斷 / 備註">
-        <button type="button" class="btn-save" id="create-payment-receipt">收款並開立收據</button>
+        <button type="button" class="btn-save" id="create-payment-receipt" data-key="btn_create_receipt">收款並開立收據</button>
       </div>
       <table class="data-table section-table">
         <thead>
           <tr>
-            <th>項目</th>
-            <th>金額</th>
-            <th>付款方式</th>
-            <th>狀態</th>
-            <th>收據編號</th>
-            <th>時間</th>
-            <th>下載</th>
+            <th data-key="th_item">項目</th>
+            <th data-key="th_amount">金額</th>
+            <th data-key="th_method">付款方式</th>
+            <th data-key="th_status">狀態</th>
+            <th data-key="th_receipt_no">收據編號</th>
+            <th data-key="th_time">時間</th>
+            <th data-key="th_download">下載</th>
           </tr>
         </thead>
         <tbody id="payments-tbody">
@@ -362,19 +362,19 @@
     </section>
 
     <section class="profile-card">
-      <h3 style="margin-top: 0;">會員套餐 (Packages)</h3>
+      <h3 style="margin-top: 0;" data-key="heading_member_packages">會員套餐</h3>
       <div class="inline-form-grid">
         <select class="param-select" id="package-select">
           <option value="">請選擇套餐</option>
         </select>
         <input class="param-input" id="package-expiry" type="date">
-        <button type="button" class="btn-save" id="buy-package">加入套餐</button>
+        <button type="button" class="btn-save" id="buy-package" data-key="btn_add_package">加入套餐</button>
       </div>
       <div id="packages">NA</div>
     </section>
 
     <section class="profile-card">
-      <h3 style="margin-top: 0;">服務記錄 (Treatments)</h3>
+      <h3 style="margin-top: 0;" data-key="heading_treatments">服務記錄</h3>
       <div class="inline-form-grid">
         <input class="param-input" id="treatment-date" type="date">
         <select class="param-select" id="treatment-service">
@@ -396,20 +396,20 @@
         <input class="param-input" id="treatment-pain-score" type="number" min="0" max="10" placeholder="痛楚指數 (0-10)">
         <input class="param-input" id="treatment-image" type="file" accept="image/*">
         <input class="param-input" id="treatment-notes" type="text" placeholder="治療記錄內容">
-        <button type="button" class="btn-save" id="add-treatment">新增服務記錄</button>
+        <button type="button" class="btn-save" id="add-treatment" data-key="btn_add_treatment">新增服務記錄</button>
       </div>
       <div id="treatments">NA</div>
     </section>
 
     <section class="profile-card">
-      <h3 style="margin-top: 0;">回訪跟進 (Follow-ups)</h3>
+      <h3 style="margin-top: 0;" data-key="heading_followups">回訪跟進</h3>
       <div class="inline-form-grid">
         <input class="param-input" id="followup-date" type="date">
         <input class="param-input" id="followup-next-date" type="date">
         <input class="param-input" id="followup-status" type="text" placeholder="狀態">
         <input class="param-input" id="followup-progress" type="text" placeholder="進度評級">
         <input class="param-input" id="followup-notes" type="text" placeholder="回訪備註">
-        <button type="button" class="btn-save" id="add-followup">新增回訪記錄</button>
+        <button type="button" class="btn-save" id="add-followup" data-key="btn_add_followup">新增回訪記錄</button>
       </div>
       <div id="followups">NA</div>
     </section>
