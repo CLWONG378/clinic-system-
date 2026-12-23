@@ -403,6 +403,45 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+let isLoadingDashboard = false;
+
+async function fetchMetricRows(metric) {
+  const config = METRIC_CONFIG[metric];
+  if (!config) return [];
+
+  const failures = [];
+  for (const url of config.endpoints) {
+    try {
+      const res = await adminFetch(url);
+      const rawText = await res.text();
+      let parsed = null;
+      try {
+        parsed = rawText ? JSON.parse(rawText) : [];
+      } catch {
+        failures.push(`${url} -> non-JSON (${res.status})`);
+        continue;
+      }
+
+      if (res.status === 404) {
+        failures.push(`${url} -> 404`);
+        continue;
+      }
+      if (!res.ok) {
+        failures.push(`${url} -> HTTP ${res.status}`);
+        continue;
+      }
+      return extractRows(parsed);
+    } catch (err) {
+      if (err.message === "Admin session expired") throw err;
+      failures.push(`${url} -> ${err.message}`);
+    }
+  }
+
+  throw new Error(failures.join(" | ") || "No detail endpoint available");
+}
+
+
+
   loadDashboard();
 
   const refreshBtn = document.getElementById("refresh-dashboard");
@@ -410,3 +449,4 @@ document.addEventListener("DOMContentLoaded", () => {
     refreshBtn.addEventListener("click", loadDashboard);
   }
 });
+
