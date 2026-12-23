@@ -23,6 +23,9 @@ const ITEM_TYPE_LABELS = {
   product: "健康產品",
 };
 
+let allMembers = [];
+let selectedPatientId = null;
+
 function na(val) {
   if (val === null || val === undefined) return "NA";
   const str = String(val).trim();
@@ -55,9 +58,24 @@ async function adminFetch(url, options = {}) {
   return res;
 }
 
-function getPatientId() {
+function getPatientIdFromUrl() {
   const params = new URLSearchParams(window.location.search);
-  return params.get("id");
+  const id = params.get("id");
+  return id && id.trim() !== "" ? id.trim() : null;
+}
+
+function getPatientId() {
+  return selectedPatientId || getPatientIdFromUrl();
+}
+
+function setUrlPatientId(id) {
+  const url = new URL(window.location.href);
+  if (id) {
+    url.searchParams.set("id", String(id));
+  } else {
+    url.searchParams.delete("id");
+  }
+  window.history.replaceState({}, "", url.toString());
 }
 
 function setTodayDefaults() {
@@ -89,6 +107,70 @@ const currentLabels = {
   medical_history: document.getElementById("cur-medical-history"),
   notes: document.getElementById("cur-notes"),
 };
+
+function highlightSelectedMemberRow() {
+  const tbody = document.getElementById("member-directory-tbody");
+  if (!tbody) return;
+  const activeId = String(selectedPatientId || "");
+  tbody.querySelectorAll("tr[data-patient-id]").forEach((row) => {
+    row.classList.toggle("is-selected", row.dataset.patientId === activeId);
+  });
+}
+
+function renderMemberDirectory(members) {
+  const tbody = document.getElementById("member-directory-tbody");
+  const countEl = document.getElementById("member-directory-count");
+  if (!tbody) return;
+
+  const list = Array.isArray(members) ? members : [];
+  if (countEl) {
+    countEl.textContent = `共 ${list.length} 位會員（點選任一列載入檔案）`;
+  }
+
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5">NA</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list
+    .map((m) => {
+      const idStr = String(m.id);
+      const isSelected = selectedPatientId && String(selectedPatientId) === idStr;
+      return `
+        <tr class="member-row${isSelected ? " is-selected" : ""}" data-patient-id="${escapeHtml(idStr)}">
+          <td>${escapeHtml(m.member_code)}</td>
+          <td>${escapeHtml(m.name)}</td>
+          <td>${escapeHtml(m.phone)}</td>
+          <td>${escapeHtml(m.email)}</td>
+          <td><button type="button" class="btn-secondary select-member-btn" data-patient-id="${escapeHtml(idStr)}">查看檔案</button></td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function loadMemberDirectory(query = "") {
+  const tbody = document.getElementById("member-directory-tbody");
+  const countEl = document.getElementById("member-directory-count");
+  if (tbody) tbody.innerHTML = '<tr><td colspan="5">載入中...</td></tr>';
+  if (countEl) countEl.textContent = "載入會員列表中...";
+
+  try {
+    const endpoint = query
+      ? `${API}/patients?q=${encodeURIComponent(query)}`
+      : `${API}/patients`;
+    const res = await adminFetch(endpoint);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rows = await res.json();
+    allMembers = Array.isArray(rows) ? rows : [];
+    renderMemberDirectory(allMembers);
+  } catch (error) {
+    if (error.message === "Admin session expired") return;
+    console.error("Error in loadMemberDirectory:", error);
+    if (countEl) countEl.textContent = "無法載入會員列表";
+    if (tbody) tbody.innerHTML = '<tr><td colspan="5">載入失敗</td></tr>';
+  }
+}
 
 function renderAppointmentsTable(appts) {
   const tbody = document.getElementById("appointments-tbody");
@@ -164,14 +246,42 @@ function renderPaymentsTable(payments, receipts) {
     .join("");
 }
 
+function clearProfileView(message = "請先在上方列表點選一位會員") {
+  const badge = document.getElementById("member-code-badge");
+  const metaEl = document.getElementById("profile-file-meta");
+  const summaryEl = document.getElementById("profile-summary-bar");
+  const statusEl = document.getElementById("profile-save-status");
+
+  if (badge) badge.textContent = "";
+  if (metaEl) metaEl.textContent = "檔案名稱: NA | 最後更新: NA";
+  if (summaryEl) summaryEl.textContent = "會員編號: NA | 建立時間: NA";
+
+  Object.keys(fields).forEach((key) => {
+    if (fields[key]) fields[key].value = "";
+    if (currentLabels[key]) currentLabels[key].textContent = "目前: NA";
+  });
+
+  renderAppointmentsTable([]);
+  renderPaymentsTable([], []);
+
+  const pkgBox = document.getElementById("packages");
+  const trBox = document.getElementById("treatments");
+  const fuBox = document.getElementById("followups");
+  if (pkgBox) pkgBox.textContent = "NA";
+  if (trBox) trBox.textContent = "NA";
+  if (fuBox) fuBox.textContent = "NA";
+
+  if (statusEl) {
+    statusEl.style.color = "#4b5563";
+    statusEl.textContent = message;
+  }
+}
+
 async function loadProfile() {
   const id = getPatientId();
   const statusEl = document.getElementById("profile-save-status");
   if (!id) {
-    if (statusEl) {
-      statusEl.style.color = "#b91c1c";
-      statusEl.textContent = "缺少會員 ID (?id=...)";
-    }
+    clearProfileView("請先在上方列表點選一位會員");
     return;
   }
 
@@ -210,6 +320,10 @@ async function loadProfile() {
       : data.appointments;
     renderAppointmentsTable(appts);
     renderPaymentsTable(data.payments, data.receipts);
+    if (statusEl) {
+      statusEl.style.color = "#4b5563";
+      statusEl.textContent = "";
+    }
   } catch (error) {
     if (error.message === "Admin session expired") return;
     console.error("Error in loadProfile:", error);
@@ -223,7 +337,11 @@ async function loadProfile() {
 async function loadPatientPackages() {
   const id = getPatientId();
   const box = document.getElementById("packages");
-  if (!id || !box) return;
+  if (!box) return;
+  if (!id) {
+    box.textContent = "NA";
+    return;
+  }
 
   try {
     const res = await adminFetch(`${API}/patient-packages/${encodeURIComponent(id)}`);
@@ -268,7 +386,11 @@ async function loadPackageOptions() {
 async function loadTreatments() {
   const id = getPatientId();
   const box = document.getElementById("treatments");
-  if (!id || !box) return;
+  if (!box) return;
+  if (!id) {
+    box.textContent = "NA";
+    return;
+  }
 
   try {
     const res = await adminFetch(`${API}/treatment/${encodeURIComponent(id)}`);
@@ -303,7 +425,11 @@ async function loadTreatments() {
 async function loadFollowups() {
   const id = getPatientId();
   const box = document.getElementById("followups");
-  if (!id || !box) return;
+  if (!box) return;
+  if (!id) {
+    box.textContent = "NA";
+    return;
+  }
 
   try {
     const res = await adminFetch(`${API}/followup/${encodeURIComponent(id)}`);
@@ -329,14 +455,73 @@ async function loadFollowups() {
   }
 }
 
+async function selectMember(id, shouldScroll = false) {
+  if (!id) return;
+  selectedPatientId = String(id);
+  setUrlPatientId(selectedPatientId);
+  highlightSelectedMemberRow();
+
+  await Promise.all([
+    loadProfile(),
+    loadPatientPackages(),
+    loadTreatments(),
+    loadFollowups(),
+  ]);
+
+  if (shouldScroll) {
+    const section = document.getElementById("server-profile-section");
+    if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
 // --- Event Handlers ---
+
+const directoryTbody = document.getElementById("member-directory-tbody");
+if (directoryTbody) {
+  directoryTbody.addEventListener("click", (event) => {
+    const target = event.target.closest("tr[data-patient-id]");
+    if (!target) return;
+    const id = target.dataset.patientId;
+    if (id) selectMember(id, true);
+  });
+}
+
+const searchBtn = document.getElementById("member-search-btn");
+const clearBtn = document.getElementById("member-clear-btn");
+const refreshBtn = document.getElementById("member-refresh-btn");
+const searchInput = document.getElementById("member-search-input");
+
+if (searchBtn) {
+  searchBtn.addEventListener("click", () => {
+    loadMemberDirectory(searchInput ? searchInput.value.trim() : "");
+  });
+}
+if (clearBtn) {
+  clearBtn.addEventListener("click", () => {
+    if (searchInput) searchInput.value = "";
+    loadMemberDirectory("");
+  });
+}
+if (refreshBtn) {
+  refreshBtn.addEventListener("click", () => {
+    loadMemberDirectory(searchInput ? searchInput.value.trim() : "");
+  });
+}
+if (searchInput) {
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      loadMemberDirectory(searchInput.value.trim());
+    }
+  });
+}
 
 const saveProfileBtn = document.getElementById("save-profile-params-btn");
 if (saveProfileBtn) {
   saveProfileBtn.onclick = async function () {
     const id = getPatientId();
     const statusEl = document.getElementById("profile-save-status");
-    if (!id) return;
+    if (!id) return alert("請先在上方列表點選一位會員");
 
     if (statusEl) {
       statusEl.style.color = "#374151";
@@ -364,7 +549,10 @@ if (saveProfileBtn) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.detail || "Save failed");
       }
-      await loadProfile();
+      await Promise.all([
+        loadProfile(),
+        loadMemberDirectory(searchInput ? searchInput.value.trim() : ""),
+      ]);
       if (statusEl) {
         statusEl.style.color = "#15803d";
         statusEl.textContent = "已更新資料庫 (Saved)";
@@ -383,7 +571,7 @@ const createPayBtn = document.getElementById("create-payment-receipt");
 if (createPayBtn) {
   createPayBtn.onclick = async function () {
     const id = getPatientId();
-    if (!id) return alert("無效的會員 ID");
+    if (!id) return alert("請先在上方列表點選一位會員");
 
     const itemName = document.getElementById("pay-item-name").value.trim();
     const amount = parseFloat(document.getElementById("pay-amount").value);
@@ -425,7 +613,7 @@ const addTreatmentBtn = document.getElementById("add-treatment");
 if (addTreatmentBtn) {
   addTreatmentBtn.onclick = async function () {
     const id = getPatientId();
-    if (!id) return alert("無效的會員 ID");
+    if (!id) return alert("請先在上方列表點選一位會員");
 
     const serviceVal = document.getElementById("treatment-service").value;
     const doctorEl = document.getElementById("treatment-doctor");
@@ -499,7 +687,7 @@ const addFollowupBtn = document.getElementById("add-followup");
 if (addFollowupBtn) {
   addFollowupBtn.onclick = async function () {
     const id = getPatientId();
-    if (!id) return alert("無效的會員 ID");
+    if (!id) return alert("請先在上方列表點選一位會員");
 
     const nextDateEl = document.getElementById("followup-next-date");
     const progressEl = document.getElementById("followup-progress");
@@ -544,8 +732,12 @@ if (logoutBtn) {
 
 // --- Initial Page Load ---
 setTodayDefaults();
-loadProfile();
-loadPatientPackages();
 loadPackageOptions();
-loadTreatments();
-loadFollowups();
+loadMemberDirectory().then(() => {
+  const initialId = getPatientIdFromUrl();
+  if (initialId) {
+    selectMember(initialId, false);
+  } else {
+    clearProfileView("請先在上方列表點選一位會員");
+  }
+});

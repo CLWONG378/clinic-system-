@@ -36,6 +36,38 @@
       font-size: 0.92rem;
       color: #4b5563;
     }
+    .member-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .member-search-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex: 1;
+      min-width: 240px;
+    }
+    .member-list-scroll {
+      max-height: 320px;
+      overflow-y: auto;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+    }
+    .member-row {
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+    .member-row:hover {
+      background: #f3f8f8;
+    }
+    .member-row.is-selected {
+      background: #e6f4f3;
+      font-weight: 600;
+    }
     .param-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -88,6 +120,18 @@
     .btn-save:hover {
       background: #205e5c;
     }
+    .btn-secondary {
+      padding: 8px 14px;
+      background: #f3f4f6;
+      color: #1f2937;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    .btn-secondary:hover {
+      background: #e5e7eb;
+    }
     .status-msg {
       margin-top: 10px;
       font-size: 0.92rem;
@@ -96,7 +140,6 @@
     .data-table {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 10px;
       font-size: 0.92rem;
     }
     .data-table th,
@@ -108,6 +151,12 @@
     .data-table th {
       background: #f9fafb;
       font-weight: 600;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    .section-table {
+      margin-top: 10px;
     }
     .inline-form-grid {
       display: grid;
@@ -143,6 +192,43 @@
   </nav>
 
   <main class="profile-wrap">
+    <!-- Scrollable All-Members List -->
+    <section class="profile-card" id="member-directory-section">
+      <div class="profile-header-bar">
+        <div>
+          <h2 style="margin: 0 0 4px;">所有會員列表 (Select Member)</h2>
+          <div class="profile-meta" id="member-directory-count">載入中...</div>
+        </div>
+        <button type="button" class="btn-secondary" id="member-refresh-btn">重新載入</button>
+      </div>
+
+      <div class="member-toolbar">
+        <div class="member-search-group">
+          <input class="param-input" id="member-search-input" type="text" placeholder="搜尋姓名 / 電話 / 會員編號" style="max-width: 340px;">
+          <button type="button" class="btn-save" id="member-search-btn">搜尋</button>
+          <button type="button" class="btn-secondary" id="member-clear-btn">全部顯示</button>
+        </div>
+      </div>
+
+      <div class="member-list-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>會員編號</th>
+              <th>姓名</th>
+              <th>電話</th>
+              <th>電郵</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="member-directory-tbody">
+            <tr><td colspan="5">載入中...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Selected Member Profile Details -->
     <section class="profile-card" id="server-profile-section">
       <div class="profile-header-bar">
         <div>
@@ -211,12 +297,12 @@
         </div>
       </div>
 
-      <div class="status-msg" id="profile-save-status"></div>
+      <div class="status-msg" id="profile-save-status">請先在上方列表點選一位會員</div>
     </section>
 
     <section class="profile-card">
       <h3 style="margin-top: 0;">預約記錄 (Appointments)</h3>
-      <table class="data-table">
+      <table class="data-table section-table">
         <thead>
           <tr>
             <th>ID</th>
@@ -257,7 +343,7 @@
         <input class="param-input" id="pay-diagnosis" type="text" placeholder="診斷 / 備註">
         <button type="button" class="btn-save" id="create-payment-receipt">收款並開立收據</button>
       </div>
-      <table class="data-table">
+      <table class="data-table section-table">
         <thead>
           <tr>
             <th>項目</th>
