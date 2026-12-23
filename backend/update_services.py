@@ -5,7 +5,6 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE = os.getenv("DATABASE_PATH", str(BASE_DIR / "clinic.db"))
 
-# Mapping of standardized backend keys to English, Traditional Chinese, and Simplified Chinese variants
 SERVICE_MAPPINGS = {
     "spinal_correction": [
         "Spinal Correction",
@@ -66,17 +65,24 @@ def normalize_service_names():
     conn = sqlite3.connect(DATABASE, timeout=15.0)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
+    cursor.execute("PRAGMA busy_timeout = 5000")
 
     total_updated = 0
 
     for table in TABLES_WITH_SERVICE:
+        cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+            (table,),
+        )
+        if not cursor.fetchone():
+            continue
+
         cursor.execute(f"PRAGMA table_info({table})")
         columns = {row["name"] for row in cursor.fetchall()}
         if "service" not in columns:
             continue
 
         for standardized_key, variants in SERVICE_MAPPINGS.items():
-            # Include the standardized key itself in case it has trailing spaces or casing differences
             candidates = list(dict.fromkeys([standardized_key, *variants]))
 
             for variant in candidates:
@@ -89,7 +95,7 @@ def normalize_service_names():
                       AND service != ?
                       AND LOWER(TRIM(service)) = ?
                     """,
-                    (standardized_key, standardized_key, clean_variant)
+                    (standardized_key, standardized_key, clean_variant),
                 )
                 count = cursor.rowcount
                 if count > 0:

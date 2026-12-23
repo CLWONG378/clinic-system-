@@ -7,6 +7,8 @@ from typing import Optional
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE = os.getenv("DATABASE_PATH", str(BASE_DIR / "clinic.db"))
 
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
 
 def normalize_phone(phone: Optional[str]) -> str:
     """Strips spaces, dashes, and '+' so returning members match reliably."""
@@ -20,15 +22,25 @@ def get_connection():
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA busy_timeout = 15000;")
     return conn
+
+
+def _validate_ident(name: str, label: str) -> str:
+    if not _IDENT_RE.match(name):
+        raise ValueError(f"Invalid SQLite {label}: {name}")
+    return name
 
 
 def _ensure_column(cursor, table: str, column: str, definition: str):
     """Adds a column to an existing table only if it does not already exist."""
-    cursor.execute(f"PRAGMA table_info({table})")
+    safe_table = _validate_ident(table, "table")
+    safe_column = _validate_ident(column, "column")
+    cursor.execute(f"PRAGMA table_info({safe_table})")
     existing = {row["name"] for row in cursor.fetchall()}
-    if column not in existing:
-        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    if safe_column not in existing:
+        cursor.execute(f"ALTER TABLE {safe_table} ADD COLUMN {safe_column} {definition}")
 
 
 def create_tables():
@@ -232,7 +244,7 @@ def create_tables():
     _ensure_column(cursor, "inquiries", "status", "TEXT DEFAULT 'New'")
     _ensure_column(cursor, "inquiries", "created_at", "TEXT")
 
-    # Backfill normalized phones for existing patients
+    # Backfill normalized phones for existing patients and inquiries
     cursor.execute(
         "SELECT id, phone FROM patients WHERE phone IS NOT NULL AND (phone_normalized IS NULL OR phone_normalized = '')"
     )
@@ -242,11 +254,27 @@ def create_tables():
             (normalize_phone(row["phone"]), row["id"])
         )
 
-    # Helpful indexes for calendar, profile lookups, inquiries, and duplicate slot prevention
+    cursor.execute(
+        "SELECT id, phone FROM inquiries WHERE phone IS NOT NULL AND (phone_normalized IS NULL OR phone_normalized = '')"
+    )
+    for row in cursor.fetchall():
+        cursor.execute(
+            "UPDATE inquiries SET phone_normalized = ? WHERE id = ?",
+            (normalize_phone(row["phone"]), row["id"])
+        )
+
+    # Helpful indexes for calendar, profile lookups, receipts, inquiries, and duplicate slot prevention
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_patients_phone_norm ON patients(phone_normalized)")
+    cursor.execute("""
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_patients_member_code
+    ON patients(member_code)
+    WHERE member_code IS NOT NULL AND member_code != ''
+    """)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_appointments_date_doctor ON appointments(appointment_date, doctor)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_payments_patient_id ON payments(patient_id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_receipts_patient_id ON receipts(patient_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_receipts_appointment_id ON receipts(appointment_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_receipts_payment_id ON receipts(payment_id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_inquiries_created_at ON inquiries(created_at)")
     cursor.execute("""
     CREATE UNIQUE INDEX IF NOT EXISTS uq_active_appointment_slot

@@ -25,6 +25,15 @@ const ITEM_TYPE_LABELS = {
 
 let allMembers = [];
 let selectedPatientId = null;
+let currentPatientData = null;
+
+const editingState = {
+  appointments: null,
+  payments: null,
+  packages: null,
+  treatments: null,
+  followups: null,
+};
 
 function na(val) {
   if (val === null || val === undefined) return "NA";
@@ -56,6 +65,13 @@ async function adminFetch(url, options = {}) {
     throw new Error("Admin session expired");
   }
   return res;
+}
+
+function setSectionStatus(elementId, message, isError = false) {
+  const el = document.getElementById(elementId);
+  if (!el) return;
+  el.style.color = isError ? "#b91c1c" : "#15803d";
+  el.textContent = message;
 }
 
 function getPatientIdFromUrl() {
@@ -176,54 +192,119 @@ function renderAppointmentsTable(appts) {
   const tbody = document.getElementById("appointments-tbody");
   if (!tbody) return;
 
-  if (!Array.isArray(appts) || appts.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8">NA</td></tr>';
+  const list = Array.isArray(appts) ? appts : [];
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="9">NA</td></tr>';
     return;
   }
 
-  tbody.innerHTML = appts
+  tbody.innerHTML = list
     .map((a) => {
-      const serviceText = SERVICE_LABELS[a.service] || a.service;
-      const doctorText = DOCTOR_LABELS[a.doctor] || a.doctor;
+      const id = Number(a.id);
+      const isEditing = editingState.appointments === id;
+      const dateVal = a.appointment_date || a.date || "";
+      const timeVal = a.appointment_time || a.time || "";
+      const isPaid = String(a.payment_status || "").toLowerCase() === "paid";
+      const payBadge = isPaid
+        ? '<span class="badge badge-paid">Paid</span>'
+        : '<span class="badge badge-unpaid">Unpaid</span>';
+
+      if (!isEditing) {
+        const serviceText = SERVICE_LABELS[a.service] || a.service;
+        const doctorText = DOCTOR_LABELS[a.doctor] || a.doctor;
+        return `
+          <tr>
+            <td>#${escapeHtml(id)}</td>
+            <td>${escapeHtml(serviceText)}</td>
+            <td>${escapeHtml(doctorText)}</td>
+            <td>${escapeHtml(dateVal)}</td>
+            <td>${escapeHtml(timeVal)}</td>
+            <td>${escapeHtml(a.status)}</td>
+            <td>${payBadge}</td>
+            <td>${escapeHtml(a.notes)}</td>
+            <td class="action-group">
+              <button type="button" class="btn-secondary" data-appt-edit="${id}">編輯</button>
+              ${!isPaid ? `<button type="button" class="btn-confirm-pay" data-appt-confirm="${id}">確認收款</button>` : ""}
+            </td>
+          </tr>
+        `;
+      }
+
+      const statuses = ["Pending", "Confirmed", "Completed", "Cancelled"];
       return `
         <tr>
-          <td>${escapeHtml(a.id)}</td>
-          <td>${escapeHtml(serviceText)}</td>
-          <td>${escapeHtml(doctorText)}</td>
-          <td>${escapeHtml(a.appointment_date || a.date)}</td>
-          <td>${escapeHtml(a.appointment_time || a.time)}</td>
-          <td>${escapeHtml(a.status)}</td>
-          <td>${escapeHtml(a.payment_status)}</td>
-          <td>${escapeHtml(a.notes)}</td>
+          <td>#${escapeHtml(id)}</td>
+          <td>
+            <select class="param-select" id="appt-service-${id}">
+              ${Object.entries(SERVICE_LABELS)
+                .map(([k, lbl]) => `<option value="${escapeHtml(k)}" ${a.service === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`)
+                .join("")}
+            </select>
+          </td>
+          <td>
+            <select class="param-select" id="appt-doctor-${id}">
+              ${Object.entries(DOCTOR_LABELS)
+                .map(([k, lbl]) => `<option value="${escapeHtml(k)}" ${a.doctor === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`)
+                .join("")}
+            </select>
+          </td>
+          <td><input class="param-input" type="date" id="appt-date-${id}" value="${escapeHtml(dateVal)}"></td>
+          <td><input class="param-input" type="time" id="appt-time-${id}" value="${escapeHtml(timeVal)}"></td>
+          <td>
+            <select class="param-select" id="appt-status-${id}">
+              ${statuses.map((s) => `<option value="${s}" ${a.status === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </td>
+          <td>${payBadge}</td>
+          <td><input class="param-input" type="text" id="appt-notes-${id}" value="${escapeHtml(a.notes || "")}"></td>
+          <td class="action-group">
+            <button type="button" class="btn-save" data-appt-save="${id}">儲存</button>
+            <button type="button" class="btn-secondary" data-cancel-edit="appointments">取消</button>
+          </td>
         </tr>
       `;
     })
     .join("");
 }
 
+function findReceiptForPayment(payment, receipts) {
+  const list = Array.isArray(receipts) ? receipts : [];
+  if (payment.receipt_no) {
+    const byNo = list.find((r) => r.receipt_no === payment.receipt_no);
+    if (byNo) return byNo;
+  }
+  const byPay = list.find((r) => r.payment_id && Number(r.payment_id) === Number(payment.id));
+  if (byPay) return byPay;
+  if (payment.appointment_id) {
+    return list.find((r) => r.appointment_id && Number(r.appointment_id) === Number(payment.appointment_id)) || null;
+  }
+  return null;
+}
+
 function renderPaymentsTable(payments, receipts) {
   const tbody = document.getElementById("payments-tbody");
   if (!tbody) return;
 
-  if (!Array.isArray(payments) || payments.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7">NA</td></tr>';
+  const list = Array.isArray(payments) ? payments : [];
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8">NA</td></tr>';
     return;
   }
 
-  const rList = Array.isArray(receipts) ? receipts : [];
-
-  tbody.innerHTML = payments
-    .map((p, idx) => {
-      const r = rList[idx] || {};
+  tbody.innerHTML = list
+    .map((p) => {
+      const id = Number(p.id);
+      const isEditing = editingState.payments === id;
+      const r = findReceiptForPayment(p, receipts) || {};
       const typeLabel = ITEM_TYPE_LABELS[p.item_type] || p.item_type;
       const rawName =
         p.item_name ||
         (p.appointment_service ? SERVICE_LABELS[p.appointment_service] || p.appointment_service : "");
       const itemLabel = rawName ? `${na(typeLabel)} - ${na(rawName)}` : na(typeLabel);
-      const amtText =
-        p.amount !== null && p.amount !== undefined && p.amount !== ""
-          ? `${na(p.amount)} ${na(p.currency || "HKD")}`
-          : "NA";
+      const isPaid = String(p.status || "").toLowerCase() === "paid";
+      const badge = isPaid
+        ? '<span class="badge badge-paid">Paid</span>'
+        : '<span class="badge badge-unpaid">Unpaid</span>';
       const payDate = na(p.paid_at || p.created_at || p.appointment_date).replace("T", " ");
       const receiptNo = p.receipt_no || r.receipt_no;
       const downloadUrl = p.download_url || (r.id ? `/receipt/${r.id}/download` : null);
@@ -231,15 +312,221 @@ function renderPaymentsTable(payments, receipts) {
         ? `<a href="${escapeHtml(downloadUrl)}" target="_blank" rel="noopener noreferrer">下載</a>`
         : "NA";
 
+      if (!isEditing) {
+        const amtText =
+          p.amount !== null && p.amount !== undefined && p.amount !== ""
+            ? `${na(p.amount)} ${na(p.currency || "HKD")}`
+            : "NA";
+        return `
+          <tr>
+            <td>${escapeHtml(itemLabel)}</td>
+            <td>${escapeHtml(amtText)}</td>
+            <td>${escapeHtml(p.method)}</td>
+            <td>${badge}</td>
+            <td>${escapeHtml(receiptNo)}</td>
+            <td>${escapeHtml(payDate)}</td>
+            <td>${downloadHtml}</td>
+            <td class="action-group">
+              <button type="button" class="btn-secondary" data-pay-edit="${id}">編輯</button>
+              ${!isPaid && p.appointment_id
+                ? `<button type="button" class="btn-confirm-pay" data-appt-confirm="${Number(p.appointment_id)}">確認收款</button>`
+                : ""}
+            </td>
+          </tr>
+        `;
+      }
+
+      const statuses = ["Pending", "Unpaid", "Paid", "Refunded"];
       return `
         <tr>
-          <td>${escapeHtml(itemLabel)}</td>
-          <td>${escapeHtml(amtText)}</td>
-          <td>${escapeHtml(p.method)}</td>
-          <td>${escapeHtml(p.status)}</td>
-          <td>${escapeHtml(receiptNo)}</td>
-          <td>${escapeHtml(payDate)}</td>
+          <td><input class="param-input" type="text" id="pay-name-${id}" value="${escapeHtml(p.item_name || "")}"></td>
+          <td><input class="param-input" type="number" step="0.01" id="pay-amt-${id}" value="${escapeHtml(p.amount ?? 0)}"></td>
+          <td><input class="param-input" type="text" id="pay-method-${id}" value="${escapeHtml(p.method || "")}"></td>
+          <td>
+            <select class="param-select" id="pay-status-${id}">
+              ${statuses.map((s) => `<option value="${s}" ${p.status === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </td>
+          <td colspan="2"><input class="param-input" type="text" id="pay-ref-${id}" placeholder="交易參考編號" value="${escapeHtml(p.transaction_ref || "")}"></td>
           <td>${downloadHtml}</td>
+          <td class="action-group">
+            <button type="button" class="btn-save" data-pay-save="${id}">儲存</button>
+            <button type="button" class="btn-secondary" data-cancel-edit="payments">取消</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+function renderPackagesTable(packages) {
+  const tbody = document.getElementById("packages-tbody");
+  if (!tbody) return;
+
+  const list = Array.isArray(packages) ? packages : [];
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8">NA</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list
+    .map((p) => {
+      const id = Number(p.id);
+      const isEditing = editingState.packages === id;
+      const total = Number(p.total ?? (Number(p.used || 0) + Number(p.remaining || 0)));
+      const used = Number(p.used || 0);
+      const remaining = Math.max(total - used, 0);
+
+      if (!isEditing) {
+        return `
+          <tr>
+            <td>${escapeHtml(p.name)}</td>
+            <td>${escapeHtml(SERVICE_LABELS[p.service] || p.service)}</td>
+            <td>${total}</td>
+            <td>${used}</td>
+            <td>${remaining}</td>
+            <td>${escapeHtml(p.expiry_date)}</td>
+            <td>${escapeHtml(p.status)}</td>
+            <td class="action-group">
+              <button type="button" class="btn-secondary" data-pkg-edit="${id}">編輯</button>
+              <button type="button" class="btn-danger" data-pkg-del="${id}">移除</button>
+            </td>
+          </tr>
+        `;
+      }
+
+      const statuses = ["Active", "Completed", "Expired", "Cancelled"];
+      return `
+        <tr>
+          <td>${escapeHtml(p.name)}</td>
+          <td>${escapeHtml(SERVICE_LABELS[p.service] || p.service)}</td>
+          <td>${total}</td>
+          <td><input class="param-input" type="number" min="0" max="${total}" id="pkg-used-${id}" value="${used}"></td>
+          <td>-</td>
+          <td><input class="param-input" type="date" id="pkg-exp-${id}" value="${escapeHtml(p.expiry_date || "")}"></td>
+          <td>
+            <select class="param-select" id="pkg-status-${id}">
+              ${statuses.map((s) => `<option value="${s}" ${p.status === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </td>
+          <td class="action-group">
+            <button type="button" class="btn-save" data-pkg-save="${id}">儲存</button>
+            <button type="button" class="btn-secondary" data-cancel-edit="packages">取消</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+function renderTreatmentsTable(treatments) {
+  const tbody = document.getElementById("treatments-tbody");
+  if (!tbody) return;
+
+  const list = Array.isArray(treatments) ? treatments : [];
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7">NA</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list
+    .map((item) => {
+      const id = Number(item.id);
+      const isEditing = editingState.treatments === id;
+      const imgHtml = item.image
+        ? `<a href="/uploads/${escapeHtml(item.image)}" target="_blank" rel="noopener noreferrer">查看</a>`
+        : "NA";
+
+      if (!isEditing) {
+        return `
+          <tr>
+            <td>${escapeHtml(item.date)}</td>
+            <td>${escapeHtml(SERVICE_LABELS[item.service] || item.service)}</td>
+            <td>${escapeHtml(DOCTOR_LABELS[item.doctor] || item.doctor)}</td>
+            <td>${escapeHtml(item.pain_score)}</td>
+            <td>${escapeHtml(item.notes)}</td>
+            <td>${imgHtml}</td>
+            <td class="action-group">
+              <button type="button" class="btn-secondary" data-trt-edit="${id}">編輯</button>
+              <button type="button" class="btn-danger" data-trt-del="${id}">刪除</button>
+            </td>
+          </tr>
+        `;
+      }
+
+      return `
+        <tr>
+          <td><input class="param-input" type="date" id="trt-date-${id}" value="${escapeHtml(item.date || "")}"></td>
+          <td>
+            <select class="param-select" id="trt-service-${id}">
+              ${Object.entries(SERVICE_LABELS)
+                .map(([k, lbl]) => `<option value="${escapeHtml(k)}" ${item.service === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`)
+                .join("")}
+            </select>
+          </td>
+          <td>
+            <select class="param-select" id="trt-doctor-${id}">
+              <option value="">NA</option>
+              ${Object.entries(DOCTOR_LABELS)
+                .map(([k, lbl]) => `<option value="${escapeHtml(k)}" ${item.doctor === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`)
+                .join("")}
+            </select>
+          </td>
+          <td><input class="param-input" type="number" min="0" max="10" id="trt-pain-${id}" value="${escapeHtml(item.pain_score ?? "")}"></td>
+          <td><input class="param-input" type="text" id="trt-notes-${id}" value="${escapeHtml(item.notes || "")}"></td>
+          <td>${imgHtml}</td>
+          <td class="action-group">
+            <button type="button" class="btn-save" data-trt-save="${id}">儲存</button>
+            <button type="button" class="btn-secondary" data-cancel-edit="treatments">取消</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+function renderFollowupsTable(followups) {
+  const tbody = document.getElementById("followups-tbody");
+  if (!tbody) return;
+
+  const list = Array.isArray(followups) ? followups : [];
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6">NA</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list
+    .map((item) => {
+      const id = Number(item.id);
+      const isEditing = editingState.followups === id;
+
+      if (!isEditing) {
+        return `
+          <tr>
+            <td>${escapeHtml(item.date)}</td>
+            <td>${escapeHtml(item.next_followup_date)}</td>
+            <td>${escapeHtml(item.status)}</td>
+            <td>${escapeHtml(item.progress_rating)}</td>
+            <td>${escapeHtml(item.notes)}</td>
+            <td class="action-group">
+              <button type="button" class="btn-secondary" data-fup-edit="${id}">編輯</button>
+              <button type="button" class="btn-danger" data-fup-del="${id}">刪除</button>
+            </td>
+          </tr>
+        `;
+      }
+
+      return `
+        <tr>
+          <td><input class="param-input" type="date" id="fup-date-${id}" value="${escapeHtml(item.date || "")}"></td>
+          <td><input class="param-input" type="date" id="fup-next-${id}" value="${escapeHtml(item.next_followup_date || "")}"></td>
+          <td><input class="param-input" type="text" id="fup-status-${id}" value="${escapeHtml(item.status || "")}"></td>
+          <td><input class="param-input" type="text" id="fup-prog-${id}" value="${escapeHtml(item.progress_rating || "")}"></td>
+          <td><input class="param-input" type="text" id="fup-notes-${id}" value="${escapeHtml(item.notes || "")}"></td>
+          <td class="action-group">
+            <button type="button" class="btn-save" data-fup-save="${id}">儲存</button>
+            <button type="button" class="btn-secondary" data-cancel-edit="followups">取消</button>
+          </td>
         </tr>
       `;
     })
@@ -247,6 +534,9 @@ function renderPaymentsTable(payments, receipts) {
 }
 
 function clearProfileView(message = "請先在上方列表點選一位會員") {
+  currentPatientData = null;
+  Object.keys(editingState).forEach((k) => { editingState[k] = null; });
+
   const badge = document.getElementById("member-code-badge");
   const metaEl = document.getElementById("profile-file-meta");
   const summaryEl = document.getElementById("profile-summary-bar");
@@ -263,13 +553,9 @@ function clearProfileView(message = "請先在上方列表點選一位會員") {
 
   renderAppointmentsTable([]);
   renderPaymentsTable([], []);
-
-  const pkgBox = document.getElementById("packages");
-  const trBox = document.getElementById("treatments");
-  const fuBox = document.getElementById("followups");
-  if (pkgBox) pkgBox.textContent = "NA";
-  if (trBox) trBox.textContent = "NA";
-  if (fuBox) fuBox.textContent = "NA";
+  renderPackagesTable([]);
+  renderTreatmentsTable([]);
+  renderFollowupsTable([]);
 
   if (statusEl) {
     statusEl.style.color = "#4b5563";
@@ -290,6 +576,7 @@ async function loadProfile() {
     if (!res.ok) throw new Error("Failed to load patient data");
 
     const data = await res.json();
+    currentPatientData = data;
     const pf = data.profile_file || {};
 
     const badge = document.getElementById("member-code-badge");
@@ -315,11 +602,12 @@ async function loadProfile() {
       if (curEl) curEl.textContent = `目前: ${na(cleanVal)}`;
     });
 
-    const appts = Array.isArray(pf.appointments) && pf.appointments.length
-      ? pf.appointments
-      : data.appointments;
-    renderAppointmentsTable(appts);
-    renderPaymentsTable(data.payments, data.receipts);
+    renderAppointmentsTable(data.appointments || []);
+    renderPaymentsTable(data.payments || [], data.receipts || []);
+    renderPackagesTable(data.packages || []);
+    renderTreatmentsTable(data.treatments || []);
+    renderFollowupsTable(data.followups || []);
+
     if (statusEl) {
       statusEl.style.color = "#4b5563";
       statusEl.textContent = "";
@@ -331,38 +619,6 @@ async function loadProfile() {
       statusEl.style.color = "#b91c1c";
       statusEl.textContent = "無法載入會員檔案";
     }
-  }
-}
-
-async function loadPatientPackages() {
-  const id = getPatientId();
-  const box = document.getElementById("packages");
-  if (!box) return;
-  if (!id) {
-    box.textContent = "NA";
-    return;
-  }
-
-  try {
-    const res = await adminFetch(`${API}/patient-packages/${encodeURIComponent(id)}`);
-    const data = await res.json();
-    if (!Array.isArray(data) || data.length === 0) {
-      box.textContent = "NA";
-      return;
-    }
-
-    box.innerHTML = data
-      .map(
-        (p) => `
-          <div style="border-bottom:1px solid #e5e7eb; padding:8px 0;">
-            <strong>${escapeHtml(p.name)}</strong> — 已用 ${escapeHtml(p.used)} / ${escapeHtml(p.total ?? p.used + p.remaining)} (剩餘 ${escapeHtml(p.remaining)}) | 到期: ${escapeHtml(p.expiry_date)} | 狀態: ${escapeHtml(p.status)}
-          </div>
-        `
-      )
-      .join("");
-  } catch (error) {
-    if (error.message === "Admin session expired") return;
-    console.error("Error in loadPatientPackages:", error);
   }
 }
 
@@ -383,90 +639,14 @@ async function loadPackageOptions() {
   }
 }
 
-async function loadTreatments() {
-  const id = getPatientId();
-  const box = document.getElementById("treatments");
-  if (!box) return;
-  if (!id) {
-    box.textContent = "NA";
-    return;
-  }
-
-  try {
-    const res = await adminFetch(`${API}/treatment/${encodeURIComponent(id)}`);
-    const data = await res.json();
-    if (!Array.isArray(data) || data.length === 0) {
-      box.textContent = "NA";
-      return;
-    }
-
-    box.innerHTML = data
-      .map((item) => {
-        const serviceText = SERVICE_LABELS[item.service] || item.service;
-        const doctorText = DOCTOR_LABELS[item.doctor] || item.doctor;
-        const imgHtml = item.image
-          ? `<div><img src="/uploads/${escapeHtml(item.image)}" width="220" style="max-width:100%; border-radius:4px; margin-top:6px;"></div>`
-          : "";
-        return `
-          <div style="border-bottom:1px solid #e5e7eb; padding:8px 0;">
-            <div><strong>日期:</strong> ${escapeHtml(item.date)} | <strong>服務:</strong> ${escapeHtml(serviceText)} | <strong>醫師:</strong> ${escapeHtml(doctorText)} | <strong>痛楚:</strong> ${escapeHtml(item.pain_score)}</div>
-            <div>${escapeHtml(item.notes)}</div>
-            ${imgHtml}
-          </div>
-        `;
-      })
-      .join("");
-  } catch (error) {
-    if (error.message === "Admin session expired") return;
-    console.error("Error in loadTreatments:", error);
-  }
-}
-
-async function loadFollowups() {
-  const id = getPatientId();
-  const box = document.getElementById("followups");
-  if (!box) return;
-  if (!id) {
-    box.textContent = "NA";
-    return;
-  }
-
-  try {
-    const res = await adminFetch(`${API}/followup/${encodeURIComponent(id)}`);
-    const data = await res.json();
-    if (!Array.isArray(data) || data.length === 0) {
-      box.textContent = "NA";
-      return;
-    }
-
-    box.innerHTML = data
-      .map(
-        (item) => `
-          <div style="border-bottom:1px solid #e5e7eb; padding:8px 0;">
-            <div><strong>日期:</strong> ${escapeHtml(item.date)} | <strong>狀態:</strong> ${escapeHtml(item.status)} | <strong>進度:</strong> ${escapeHtml(item.progress_rating)} | <strong>下次跟進:</strong> ${escapeHtml(item.next_followup_date)}</div>
-            <div>${escapeHtml(item.notes)}</div>
-          </div>
-        `
-      )
-      .join("");
-  } catch (error) {
-    if (error.message === "Admin session expired") return;
-    console.error("Error in loadFollowups:", error);
-  }
-}
-
 async function selectMember(id, shouldScroll = false) {
   if (!id) return;
   selectedPatientId = String(id);
+  Object.keys(editingState).forEach((k) => { editingState[k] = null; });
   setUrlPatientId(selectedPatientId);
   highlightSelectedMemberRow();
 
-  await Promise.all([
-    loadProfile(),
-    loadPatientPackages(),
-    loadTreatments(),
-    loadFollowups(),
-  ]);
+  await loadProfile();
 
   if (shouldScroll) {
     const section = document.getElementById("server-profile-section");
@@ -474,8 +654,210 @@ async function selectMember(id, shouldScroll = false) {
   }
 }
 
-// --- Event Handlers ---
+// --- Delegated Inline Edit / Save / Cancel / Confirm / Delete Handlers ---
+document.addEventListener("click", async (event) => {
+  const btn = event.target.closest("button");
+  if (!btn) return;
+  const id = getPatientId();
 
+  if (btn.dataset.cancelEdit) {
+    const section = btn.dataset.cancelEdit;
+    editingState[section] = null;
+    if (currentPatientData) {
+      if (section === "appointments") renderAppointmentsTable(currentPatientData.appointments);
+      if (section === "payments") renderPaymentsTable(currentPatientData.payments, currentPatientData.receipts);
+      if (section === "packages") renderPackagesTable(currentPatientData.packages);
+      if (section === "treatments") renderTreatmentsTable(currentPatientData.treatments);
+      if (section === "followups") renderFollowupsTable(currentPatientData.followups);
+    }
+    return;
+  }
+
+  try {
+    // 1. Appointments
+    if (btn.dataset.apptEdit) {
+      editingState.appointments = Number(btn.dataset.apptEdit);
+      renderAppointmentsTable(currentPatientData?.appointments || []);
+    } else if (btn.dataset.apptSave) {
+      const apptId = Number(btn.dataset.apptSave);
+      const status = document.getElementById(`appt-status-${apptId}`).value;
+      if (status === "Cancelled" && !confirm(`確定要取消預約 #${apptId} 嗎？`)) return;
+
+      const res = await adminFetch(`${API}/appointment/${apptId}/details`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          service: document.getElementById(`appt-service-${apptId}`).value,
+          doctor: document.getElementById(`appt-doctor-${apptId}`).value,
+          appointment_date: document.getElementById(`appt-date-${apptId}`).value,
+          appointment_time: document.getElementById(`appt-time-${apptId}`).value,
+          status,
+          notes: document.getElementById(`appt-notes-${apptId}`).value.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      editingState.appointments = null;
+      setSectionStatus("appointments-status", `已更新預約 #${apptId}`);
+      await loadProfile();
+    } else if (btn.dataset.apptConfirm) {
+      const apptId = Number(btn.dataset.apptConfirm);
+      const amtStr = prompt("請確認收款金額 (HKD):", "700");
+      if (amtStr === null) return;
+      const amount = Number(amtStr);
+      if (isNaN(amount) || amount <= 0) {
+        setSectionStatus("appointments-status", "請輸入有效收款金額", true);
+        return;
+      }
+      const method = (prompt("付款方式 (FPS / PayMe / Cash / Online):", "FPS") || "FPS").trim();
+      const res = await adminFetch(`${API}/payment/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appointment_id: apptId, amount, method, transaction_ref: "" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setSectionStatus("appointments-status", `已確認預約 #${apptId} 收款並開立收據 ${data.receipt?.receipt_no || ""}`);
+      await loadProfile();
+    }
+
+    // 2. Payments & Receipts
+    else if (btn.dataset.payEdit) {
+      editingState.payments = Number(btn.dataset.payEdit);
+      renderPaymentsTable(currentPatientData?.payments || [], currentPatientData?.receipts || []);
+    } else if (btn.dataset.paySave) {
+      const payId = Number(btn.dataset.paySave);
+      const reason = prompt("防誤改提示：請輸入修改付款記錄的原因：");
+      if (!reason || !reason.trim()) {
+        setSectionStatus("payments-status", "已取消：必須填寫修改原因", true);
+        return;
+      }
+      const res = await adminFetch(`${API}/payment/${payId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          item_name: document.getElementById(`pay-name-${payId}`).value.trim(),
+          amount: Number(document.getElementById(`pay-amt-${payId}`).value),
+          method: document.getElementById(`pay-method-${payId}`).value.trim(),
+          status: document.getElementById(`pay-status-${payId}`).value,
+          transaction_ref: document.getElementById(`pay-ref-${payId}`).value.trim(),
+          reason: reason.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      editingState.payments = null;
+      setSectionStatus("payments-status", `已更新付款記錄 #${payId}`);
+      await loadProfile();
+    }
+
+    // 3. Packages
+    else if (btn.dataset.pkgEdit) {
+      editingState.packages = Number(btn.dataset.pkgEdit);
+      renderPackagesTable(currentPatientData?.packages || []);
+    } else if (btn.dataset.pkgSave) {
+      const pkgId = Number(btn.dataset.pkgSave);
+      const res = await adminFetch(`${API}/patient-package/${pkgId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          used_sessions: Number(document.getElementById(`pkg-used-${pkgId}`).value),
+          expiry_date: document.getElementById(`pkg-exp-${pkgId}`).value || null,
+          status: document.getElementById(`pkg-status-${pkgId}`).value,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      editingState.packages = null;
+      setSectionStatus("packages-status", `已更新會員套餐 #${pkgId}`);
+      await loadProfile();
+    } else if (btn.dataset.pkgDel) {
+      const pkgId = Number(btn.dataset.pkgDel);
+      if (!confirm(`確定要移除會員套餐 #${pkgId} 嗎？`)) return;
+      const res = await adminFetch(`${API}/patient-package/${pkgId}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setSectionStatus("packages-status", `已移除會員套餐 #${pkgId}`);
+      await loadProfile();
+    }
+
+    // 4. Treatments
+    else if (btn.dataset.trtEdit) {
+      editingState.treatments = Number(btn.dataset.trtEdit);
+      renderTreatmentsTable(currentPatientData?.treatments || []);
+    } else if (btn.dataset.trtSave) {
+      const trtId = Number(btn.dataset.trtSave);
+      const painRaw = document.getElementById(`trt-pain-${trtId}`).value;
+      const res = await adminFetch(`${API}/treatment/${trtId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: document.getElementById(`trt-date-${trtId}`).value,
+          service: document.getElementById(`trt-service-${trtId}`).value,
+          doctor: document.getElementById(`trt-doctor-${trtId}`).value,
+          pain_score: painRaw === "" ? null : Number(painRaw),
+          notes: document.getElementById(`trt-notes-${trtId}`).value.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      editingState.treatments = null;
+      setSectionStatus("treatments-status", `已更新服務記錄 #${trtId}`);
+      await loadProfile();
+    } else if (btn.dataset.trtDel) {
+      const trtId = Number(btn.dataset.trtDel);
+      if (!confirm(`確定要刪除服務記錄 #${trtId} 嗎？`)) return;
+      const res = await adminFetch(`${API}/treatment/${trtId}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setSectionStatus("treatments-status", `已刪除服務記錄 #${trtId}`);
+      await loadProfile();
+    }
+
+    // 5. Follow-ups
+    else if (btn.dataset.fupEdit) {
+      editingState.followups = Number(btn.dataset.fupEdit);
+      renderFollowupsTable(currentPatientData?.followups || []);
+    } else if (btn.dataset.fupSave) {
+      const fupId = Number(btn.dataset.fupSave);
+      const res = await adminFetch(`${API}/followup/${fupId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: document.getElementById(`fup-date-${fupId}`).value,
+          next_followup_date: document.getElementById(`fup-next-${fupId}`).value || null,
+          status: document.getElementById(`fup-status-${fupId}`).value.trim(),
+          progress_rating: document.getElementById(`fup-prog-${fupId}`).value.trim(),
+          notes: document.getElementById(`fup-notes-${fupId}`).value.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      editingState.followups = null;
+      setSectionStatus("followups-status", `已更新回訪記錄 #${fupId}`);
+      await loadProfile();
+    } else if (btn.dataset.fupDel) {
+      const fupId = Number(btn.dataset.fupDel);
+      if (!confirm(`確定要刪除回訪記錄 #${fupId} 嗎？`)) return;
+      const res = await adminFetch(`${API}/followup/${fupId}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setSectionStatus("followups-status", `已刪除回訪記錄 #${fupId}`);
+      await loadProfile();
+    }
+  } catch (error) {
+    if (error.message === "Admin session expired") return;
+    const statusTarget =
+      btn.dataset.apptEdit || btn.dataset.apptSave || btn.dataset.apptConfirm ? "appointments-status" :
+      btn.dataset.payEdit || btn.dataset.paySave ? "payments-status" :
+      btn.dataset.pkgEdit || btn.dataset.pkgSave || btn.dataset.pkgDel ? "packages-status" :
+      btn.dataset.trtEdit || btn.dataset.trtSave || btn.dataset.trtDel ? "treatments-status" :
+      "followups-status";
+    setSectionStatus(statusTarget, `操作失敗：${error.message}`, true);
+  }
+});
+
+// --- Directory & Profile Form Handlers ---
 const directoryTbody = document.getElementById("member-directory-tbody");
 if (directoryTbody) {
   directoryTbody.addEventListener("click", (event) => {
@@ -600,10 +982,10 @@ if (createPayBtn) {
       if (result.receipt && result.receipt.download_url) {
         window.open(result.receipt.download_url, "_blank");
       }
-      await Promise.all([loadProfile(), loadPatientPackages()]);
+      await loadProfile();
     } catch (error) {
       if (error.message !== "Admin session expired") {
-        alert("產生收據失敗：" + error.message);
+        setSectionStatus("payments-status", `產生收據失敗：${error.message}`, true);
       }
     }
   };
@@ -643,11 +1025,17 @@ if (addTreatmentBtn) {
         body: JSON.stringify({ patient_id: Number(id), service: serviceVal }),
       });
 
-      alert(consumeRes.ok ? "新增記錄成功（已自動扣減 1 次套餐）" : "新增記錄成功");
-      await Promise.all([loadTreatments(), loadPatientPackages(), loadProfile()]);
+      if (consumeRes.ok) {
+        setSectionStatus("treatments-status", "新增記錄成功（已自動扣減 1 次套餐）");
+      } else if (consumeRes.status === 404) {
+        setSectionStatus("treatments-status", "新增記錄成功（無可用套餐，未扣減堂數）");
+      } else {
+        setSectionStatus("treatments-status", `新增記錄成功，但扣減套餐失敗 (${consumeRes.status})`, true);
+      }
+      await loadProfile();
     } catch (error) {
       if (error.message !== "Admin session expired") {
-        alert("新增記錄失敗：" + error.message);
+        setSectionStatus("treatments-status", `新增記錄失敗：${error.message}`, true);
       }
     }
   };
@@ -673,11 +1061,11 @@ if (buyPackageBtn) {
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      alert("套餐已加入");
-      await Promise.all([loadPatientPackages(), loadProfile()]);
+      setSectionStatus("packages-status", "套餐已加入");
+      await loadProfile();
     } catch (error) {
       if (error.message !== "Admin session expired") {
-        alert("購買套餐失敗：" + error.message);
+        setSectionStatus("packages-status", `購買套餐失敗：${error.message}`, true);
       }
     }
   };
@@ -706,11 +1094,11 @@ if (addFollowupBtn) {
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      alert("新增回訪記錄成功");
-      await Promise.all([loadFollowups(), loadProfile()]);
+      setSectionStatus("followups-status", "新增回訪記錄成功");
+      await loadProfile();
     } catch (error) {
       if (error.message !== "Admin session expired") {
-        alert("新增回訪失敗：" + error.message);
+        setSectionStatus("followups-status", `新增回訪失敗：${error.message}`, true);
       }
     }
   };

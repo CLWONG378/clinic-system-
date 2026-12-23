@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -9,17 +10,40 @@ PROFILES_DIR = Path(os.getenv("MEMBER_PROFILES_DIR", str(BASE_DIR / "member_prof
 
 
 def _safe_filename(member_code: str, patient_id: int) -> str:
-    clean_code = re.sub(r"[^A-Za-z0-9_-]", "_", member_code or f"LM-{patient_id:04d}")
-    return f"{clean_code}_id{patient_id}.json"
+    pid = int(patient_id)
+    clean_code = re.sub(r"[^A-Za-z0-9_-]", "_", (member_code or "").strip()) or f"LM-{pid:04d}"
+    return f"{clean_code}_id{pid}.json"
 
 
 def get_patient_profile_file_path(member_code: str, patient_id: int) -> Path:
-    PROFILES_DIR.mkdir(parents=True, exist_ok=True)
-    return PROFILES_DIR / _safe_filename(member_code, patient_id)
+    root = PROFILES_DIR.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    target = (root / _safe_filename(member_code, patient_id)).resolve()
+    if not str(target).startswith(str(root) + os.sep):
+        raise ValueError("Invalid profile snapshot path")
+    return target
+
+
+def _atomic_write_json(file_path: Path, payload: dict) -> None:
+    parent = file_path.parent
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=str(parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, file_path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def save_patient_profile_file(cursor, patient_id: int) -> dict:
-    """Builds a complete snapshot for patient_id and saves it to a dedicated file on disk."""
+    """Builds a complete snapshot for patient_id and atomically saves it to disk."""
     cursor.execute(
         """
         SELECT id, member_code, name, phone, email, birthday, gender, address, medical_history, notes, created_at
@@ -84,7 +108,7 @@ def save_patient_profile_file(cursor, patient_id: int) -> dict:
             "service": p["service"],
             "total": p["sessions"],
             "used": p["used_sessions"],
-            "remaining": p["sessions"] - p["used_sessions"],
+            "remaining": int(p["sessions"] or 0) - int(p["used_sessions"] or 0),
             "purchase_date": p["purchase_date"],
             "expiry_date": p["expiry_date"],
             "status": p["status"],
@@ -94,7 +118,7 @@ def save_patient_profile_file(cursor, patient_id: int) -> dict:
 
     cursor.execute(
         """
-        SELECT id, item_type, item_name, amount, currency, method, transaction_ref, status, paid_at, created_at
+        SELECT id, appointment_id, item_type, item_name, amount, currency, method, transaction_ref, status, paid_at, created_at
         FROM payments
         WHERE patient_id = ?
         ORDER BY id DESC
@@ -105,7 +129,7 @@ def save_patient_profile_file(cursor, patient_id: int) -> dict:
 
     cursor.execute(
         """
-        SELECT id, receipt_no, item_type, item_name, amount, currency, method, transaction_ref, diagnosis, issued_at
+        SELECT id, appointment_id, payment_id, receipt_no, item_type, item_name, amount, currency, method, transaction_ref, diagnosis, issued_at
         FROM receipts
         WHERE patient_id = ?
         ORDER BY id DESC
@@ -139,8 +163,7 @@ def save_patient_profile_file(cursor, patient_id: int) -> dict:
         "receipts": receipts,
     }
 
-    with open(file_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
+    _atomic_write_json(file_path, payload)
 
     return {"file_name": file_path.name, "file_path": str(file_path), "data": payload}
 
@@ -149,5 +172,9 @@ def load_patient_profile_file(member_code: str, patient_id: int) -> dict:
     file_path = get_patient_profile_file_path(member_code, patient_id)
     if not file_path.exists():
         return {}
-    with open(file_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except (json.JSONDecodeError, OSError):
+        return {}

@@ -11,12 +11,19 @@ def migrate_treatment_records_table():
     conn = sqlite3.connect(DATABASE, timeout=15.0)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
+    cursor.execute("PRAGMA busy_timeout = 5000")
 
-    # 1. Fetch existing columns in treatment_records
+    cursor.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='treatment_records'"
+    )
+    if not cursor.fetchone():
+        conn.close()
+        print("Table 'treatment_records' does not exist. Skipped.")
+        return
+
     cursor.execute("PRAGMA table_info(treatment_records)")
     existing_columns = {row["name"] for row in cursor.fetchall()}
 
-    # 2. Columns to add if missing
     columns_to_add = [
         ("appointment_id", "INTEGER"),
         ("service", "TEXT"),
@@ -32,15 +39,21 @@ def migrate_treatment_records_table():
         else:
             print(f"Column '{col}' already exists in treatment_records. Skipped.")
 
-    # 3. Backfill created_at for existing treatment records if missing
     now_iso = datetime.now().isoformat(timespec="seconds")
     cursor.execute(
         """
         UPDATE treatment_records
-        SET created_at = COALESCE(NULLIF(created_at, ''), date, ?)
-        WHERE created_at IS NULL OR created_at = ''
+        SET created_at = COALESCE(NULLIF(TRIM(created_at), ''), NULLIF(TRIM(date), ''), ?)
+        WHERE created_at IS NULL OR TRIM(created_at) = ''
         """,
-        (now_iso,)
+        (now_iso,),
+    )
+
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_treatment_records_patient_id ON treatment_records(patient_id)"
+    )
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_treatment_records_appointment_id ON treatment_records(appointment_id)"
     )
 
     conn.commit()

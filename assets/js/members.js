@@ -1,4 +1,5 @@
 let allPatients = [];
+let searchTimer = null;
 
 function escapeHtml(val) {
   return String(val ?? "")
@@ -13,11 +14,14 @@ function redirectToAdminLogin() {
   window.location.href = "/pages/about.html?admin_login=1";
 }
 
-async function loadMembers() {
+async function loadMembers(query = "") {
   const container = document.getElementById("members");
 
   try {
-    const response = await fetch("/patients", {
+    const url = query
+      ? `/patients?q=${encodeURIComponent(query)}`
+      : "/patients";
+    const response = await fetch(url, {
       cache: "no-store",
       credentials: "include",
     });
@@ -31,8 +35,11 @@ async function loadMembers() {
       throw new Error(`HTTP error! Status: ${response.status}`);
     }
 
-    allPatients = await response.json();
-    displayMembers(allPatients);
+    const rows = await response.json();
+    if (!query) {
+      allPatients = Array.isArray(rows) ? rows : [];
+    }
+    displayMembers(rows);
   } catch (error) {
     console.error("Failed to load members:", error);
     if (container) {
@@ -71,7 +78,7 @@ function displayMembers(patients) {
         <p><strong>電話:</strong> ${escapeHtml(patient.phone || "未提供")}</p>
         <p><strong>電郵:</strong> ${escapeHtml(patient.email || "未提供")}</p>
         ${patient.created_at ? `<p><strong>登記日期:</strong> ${escapeHtml(String(patient.created_at).substring(0, 10))}</p>` : ""}
-        <button type="button" onclick="viewMember(${Number.isFinite(safeId) ? safeId : 0})">
+        <button type="button" class="view-member-btn" data-id="${Number.isFinite(safeId) ? safeId : 0}">
           查看資料
         </button>
       </div>
@@ -81,25 +88,30 @@ function displayMembers(patients) {
   });
 }
 
+const membersContainer = document.getElementById("members");
+if (membersContainer) {
+  membersContainer.addEventListener("click", (event) => {
+    const btn = event.target.closest(".view-member-btn");
+    if (!btn) return;
+    viewMember(btn.dataset.id);
+  });
+}
+
 const searchInput = document.getElementById("search-member");
 if (searchInput) {
   searchInput.addEventListener("input", function () {
-    const keyword = this.value.trim().toLowerCase();
-
-    const filtered = allPatients.filter((p) => {
-      const nameMatch = (p.name || "").toLowerCase().includes(keyword);
-      const phoneMatch = (p.phone || "").toLowerCase().includes(keyword);
-      const codeMatch = (p.member_code || "").toLowerCase().includes(keyword);
-      return nameMatch || phoneMatch || codeMatch;
-    });
-
-    displayMembers(filtered);
+    const keyword = this.value.trim();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      loadMembers(keyword);
+    }, 200);
   });
 }
 
 function viewMember(id) {
-  if (!id) return;
-  window.location.href = `member-profile.html?id=${encodeURIComponent(id)}`;
+  const numId = Number(id);
+  if (!numId) return;
+  window.location.href = `member-profile.html?id=${encodeURIComponent(numId)}`;
 }
 
 loadMembers();

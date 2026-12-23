@@ -7,11 +7,12 @@
   <title>會員中心 - 樂活醫療 lohas medical</title>
   <link rel="stylesheet" href="/assets/css/style.css">
   <style>
-    .member-wrap { max-width: 1080px; margin: 24px auto; padding: 0 16px; }
-    .member-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
-    .member-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .member-badge { font-size: 0.85rem; background: #eef6f6; color: #2b7a78; padding: 4px 10px; border-radius: 999px; }
+    .member-wrap { max-width: 1140px; margin: 24px auto; padding: 0 16px; color: #1f2937; }
+    .member-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04); }
+    .member-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid #f0f2f5; }
+    .member-badge { font-size: 0.85rem; background: #eef6f6; color: #2b7a78; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
     .member-btn { padding: 8px 14px; background: #6b7280; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    .member-btn:hover { background: #4b5563; }
     .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 14px; }
     .info-box { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; }
     .info-label { font-size: 0.8rem; color: #6b7280; }
@@ -25,9 +26,13 @@
     .cal-day.has-appt { background: #f0fdfa; border-color: #99f6e4; }
     .cal-appt { margin-top: 4px; padding: 3px 5px; border-radius: 4px; background: #2b7a78; color: #fff; font-size: 0.75rem; line-height: 1.25; }
 
-    .member-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    .member-table th, .member-table td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; }
-    .member-table th { background: #f9fafb; }
+    .table-scroll { overflow-x: auto; margin-top: 10px; }
+    .member-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.88rem; }
+    .member-table th, .member-table td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; vertical-align: middle; }
+    .member-table th { background: #f9fafb; font-weight: 600; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+    .badge-paid { background: #dcfce7; color: #166534; }
+    .badge-unpaid { background: #fef9c3; color: #854d0e; }
     .dl-link { color: #2b7a78; font-weight: 600; text-decoration: none; }
     .dl-link:hover { text-decoration: underline; }
   </style>
@@ -48,10 +53,11 @@
   </nav>
 
   <main class="member-wrap">
-    <section class="member-card">
+    <!-- 1. Member Profile (mirrors member-profile.html profile params, read-only) -->
+    <section class="member-card" id="m-profile-section">
       <div class="member-top">
         <div>
-          <h2 style="margin: 0;">個人會員資料</h2>
+          <h2 style="margin: 0;">會員檔案參數 <span id="m-code-badge"></span></h2>
           <span class="member-badge">唯讀模式 (Read-Only)</span>
         </div>
         <button type="button" id="m-logout-btn" class="member-btn">登出</button>
@@ -59,41 +65,117 @@
       <div class="info-grid" id="m-info-grid"></div>
     </section>
 
-    <section class="member-card">
+    <!-- 2. Appointments & Calendar (keeps member.html calendar + aligns columns with member-profile.html) -->
+    <section class="member-card" id="m-appointments-section">
       <div class="cal-controls">
-        <h2 style="margin: 0; margin-right: auto;">預約日曆</h2>
+        <h2 style="margin: 0; margin-right: auto;">預約記錄及日曆</h2>
         <button type="button" id="cal-prev-btn" class="member-btn">上月</button>
         <strong id="cal-month-label"></strong>
         <button type="button" id="cal-next-btn" class="member-btn">下月</button>
       </div>
       <div class="cal-grid" id="cal-grid"></div>
+
+      <div class="table-scroll">
+        <table class="member-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>服務</th>
+              <th>醫師</th>
+              <th>日期</th>
+              <th>時間</th>
+              <th>狀態</th>
+              <th>付款</th>
+            </tr>
+          </thead>
+          <tbody id="m-appointments-body">
+            <tr><td colspan="7">NA</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
-    <section class="member-card">
-      <h2 style="margin-top: 0;">付款記錄及收據下載</h2>
-      <table class="member-table">
-        <thead>
-          <tr>
-            <th>付款時間</th>
-            <th>項目 / 詳情</th>
-            <th>金額</th>
-            <th>付款方式</th>
-            <th>狀態</th>
-            <th>收據</th>
-          </tr>
-        </thead>
-        <tbody id="m-payments-body"></tbody>
-      </table>
+    <!-- 3. Payments & Receipts (mirrors member-profile.html columns, read-only) -->
+    <section class="member-card" id="m-payments-section">
+      <h2 style="margin-top: 0;">付款與收據記錄</h2>
+      <div class="table-scroll">
+        <table class="member-table">
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th>金額</th>
+              <th>付款方式</th>
+              <th>狀態</th>
+              <th>收據編號</th>
+              <th>時間</th>
+              <th>下載</th>
+            </tr>
+          </thead>
+          <tbody id="m-payments-body">
+            <tr><td colspan="7">NA</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
-    <section class="member-card">
-      <h2 style="margin-top: 0;">療程套票</h2>
-      <table class="member-table">
-        <thead>
-          <tr><th>套票名稱</th><th>已用</th><th>剩餘</th><th>到期日</th><th>狀態</th></tr>
-        </thead>
-        <tbody id="m-packages-body"></tbody>
-      </table>
+    <!-- 4. Packages (mirrors member-profile.html columns, read-only) -->
+    <section class="member-card" id="m-packages-section">
+      <h2 style="margin-top: 0;">會員套餐</h2>
+      <div class="table-scroll">
+        <table class="member-table">
+          <thead>
+            <tr>
+              <th>套餐名稱</th>
+              <th>服務</th>
+              <th>總堂數</th>
+              <th>已用</th>
+              <th>剩餘</th>
+              <th>到期日</th>
+              <th>狀態</th>
+            </tr>
+          </thead>
+          <tbody id="m-packages-body">
+            <tr><td colspan="7">NA</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 5. Treatments & Follow-Up (optional patient-safe summaries if returned by portal API) -->
+    <section class="member-card" id="m-treatments-section" style="display: none;">
+      <h2 style="margin-top: 0;">服務記錄</h2>
+      <div class="table-scroll">
+        <table class="member-table">
+          <thead>
+            <tr>
+              <th>日期</th>
+              <th>服務</th>
+              <th>醫師</th>
+              <th>痛楚 (0-10)</th>
+              <th>記錄摘要</th>
+            </tr>
+          </thead>
+          <tbody id="m-treatments-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="member-card" id="m-followups-section" style="display: none;">
+      <h2 style="margin-top: 0;">回訪跟進</h2>
+      <div class="table-scroll">
+        <table class="member-table">
+          <thead>
+            <tr>
+              <th>回訪日期</th>
+              <th>下次跟進</th>
+              <th>狀態</th>
+              <th>進度評級</th>
+              <th>摘要</th>
+            </tr>
+          </thead>
+          <tbody id="m-followups-body"></tbody>
+        </table>
+      </div>
     </section>
   </main>
 

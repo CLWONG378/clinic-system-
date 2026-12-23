@@ -435,15 +435,43 @@ class DirectPaymentCreate(BaseModel):
     diagnosis: Optional[str] = ""
     receipt_category: Optional[str] = None
 
+class PaymentUpdate(BaseModel):
+    item_name: Optional[str] = None
+    amount: Optional[float] = None
+    method: Optional[str] = None
+    status: Optional[str] = None
+    transaction_ref: Optional[str] = None
+    reason: str
+
+class AppointmentDetailsUpdate(BaseModel):
+    service: str
+    doctor: str
+    appointment_date: str
+    appointment_time: str
+    status: str
+    notes: Optional[str] = ""
+
 class PatientPackageCreate(BaseModel):
     patient_id: int
     package_id: int
     purchase_date: str
     expiry_date: Optional[str] = None
 
+class PatientPackageUpdate(BaseModel):
+    used_sessions: int
+    expiry_date: Optional[str] = None
+    status: str
+
 class PackageConsume(BaseModel):
     patient_id: int
     service: str
+
+class TreatmentUpdate(BaseModel):
+    date: str
+    service: str
+    doctor: Optional[str] = ""
+    pain_score: Optional[int] = None
+    notes: str
 
 class FollowupCreate(BaseModel):
     patient_id: int
@@ -452,6 +480,13 @@ class FollowupCreate(BaseModel):
     notes: str
     next_followup_date: Optional[str] = None
     progress_rating: Optional[str] = None
+
+class FollowupUpdate(BaseModel):
+    date: str
+    next_followup_date: Optional[str] = None
+    status: str
+    progress_rating: Optional[str] = None
+    notes: str
 
 class PatientUpdate(BaseModel):
     name: str
@@ -1433,6 +1468,53 @@ def record_payment_and_receipt(data: DirectPaymentCreate, _admin: str = Depends(
         "receipt": receipt_info,
     }
 
+@app.put("/payment/{payment_id}")
+def update_payment(payment_id: int, data: PaymentUpdate, _admin: str = Depends(require_admin)):
+    reason = (data.reason or "").strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="修改付款記錄必須填寫原因 (Edit reason is required)")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT id, patient_id, appointment_id, item_name, amount, method, status, transaction_ref, paid_at FROM payments WHERE id = ?",
+        (payment_id,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    new_name = data.item_name if data.item_name is not None else row["item_name"]
+    new_amount = float(data.amount) if data.amount is not None else float(row["amount"] or 0.0)
+    new_method = data.method if data.method is not None else row["method"]
+    new_status = data.status if data.status is not None else row["status"]
+    new_ref = data.transaction_ref if data.transaction_ref is not None else row["transaction_ref"]
+    new_paid_at = row["paid_at"]
+    if str(new_status).lower() == "paid" and not new_paid_at:
+        new_paid_at = datetime.now().isoformat(timespec="seconds")
+
+    cursor.execute(
+        """
+        UPDATE payments
+        SET item_name = ?, amount = ?, method = ?, status = ?, transaction_ref = ?, paid_at = ?
+        WHERE id = ?
+        """,
+        (new_name, new_amount, new_method, new_status, new_ref, new_paid_at, payment_id),
+    )
+
+    if row["appointment_id"]:
+        appt_pay_status = "Paid" if str(new_status).lower() == "paid" else "Unpaid"
+        cursor.execute(
+            "UPDATE appointments SET payment_status = ? WHERE id = ?",
+            (appt_pay_status, row["appointment_id"]),
+        )
+
+    _maybe_save_profile_file(cursor, row["patient_id"])
+    conn.commit()
+    conn.close()
+    return {"message": "Payment updated", "id": payment_id}
+
 @app.get("/receipt/{receipt_id}/download")
 def download_receipt(receipt_id: int, request: Request):
     admin_user = _verify_admin_token(request.cookies.get(ADMIN_COOKIE_NAME))
@@ -1665,6 +1747,72 @@ def update_appointment(appointment_id: int, status: str = Body(...), _admin: str
     conn.commit()
     conn.close()
     return {"message": "Status updated"}
+
+@app.put("/appointment/{appointment_id}/details")
+def update_appointment_details(
+    appointment_id: int,
+    data: AppointmentDetailsUpdate,
+    _admin: str = Depends(require_admin),
+):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT patient_id, google_event_id FROM appointments WHERE id = ?",
+        (appointment_id,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Appointment not found")
+
+    if data.status.lower() != "cancelled":
+        cursor.execute(
+            """
+            SELECT id FROM appointments
+            WHERE doctor = ?
+              AND appointment_date = ?
+              AND appointment_time = ?
+              AND id != ?
+              AND COALESCE(status, 'Pending') NOT IN ('Cancelled', 'cancelled')
+            """,
+            (data.doctor.strip(), data.appointment_date.strip(), data.appointment_time.strip(), appointment_id),
+        )
+        if cursor.fetchone():
+            conn.close()
+            raise HTTPException(status_code=409, detail="此時段已被其他預約佔用 (Slot conflict)")
+
+    try:
+        cursor.execute(
+            """
+            UPDATE appointments
+            SET service = ?, doctor = ?, appointment_date = ?, appointment_time = ?, status = ?, notes = ?
+            WHERE id = ?
+            """,
+            (
+                data.service.strip(),
+                data.doctor.strip(),
+                data.appointment_date.strip(),
+                data.appointment_time.strip(),
+                data.status.strip(),
+                data.notes or "",
+                appointment_id,
+            ),
+        )
+        update_google_calendar_event_status(
+            row["google_event_id"],
+            appointment_id=appointment_id,
+            status=data.status.strip(),
+        )
+        _maybe_save_profile_file(cursor, row["patient_id"])
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        raise HTTPException(status_code=409, detail="此時段已被其他預約佔用 (Slot conflict)")
+    finally:
+        conn.close()
+
+    return {"message": "Appointment updated", "id": appointment_id}
 
 @app.get("/patients")
 def get_patients(q: Optional[str] = None, _admin: str = Depends(require_admin)):
@@ -1927,7 +2075,8 @@ def upload_treatment(
     filename = None
 
     if image and image.filename:
-        filename = f"{uuid.uuid4()}_{image.filename}"
+        safe_name = Path(image.filename).name
+        filename = f"{uuid.uuid4()}_{safe_name}"
         path = UPLOADS_DIR / filename
 
         with open(path, "wb") as buffer:
@@ -1975,6 +2124,54 @@ def get_treatments(patient_id: int, _admin: str = Depends(require_admin)):
 
     return [dict(r) for r in rows]
 
+@app.put("/treatment/{treatment_id}")
+def update_treatment(treatment_id: int, data: TreatmentUpdate, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT patient_id FROM treatment_records WHERE id = ?", (treatment_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Treatment record not found")
+
+    cursor.execute(
+        """
+        UPDATE treatment_records
+        SET date = ?, service = ?, doctor = ?, pain_score = ?, notes = ?
+        WHERE id = ?
+        """,
+        (data.date.strip(), data.service.strip(), (data.doctor or "").strip(), data.pain_score, data.notes, treatment_id),
+    )
+    _maybe_save_profile_file(cursor, row["patient_id"])
+    conn.commit()
+    conn.close()
+    return {"message": "Treatment updated", "id": treatment_id}
+
+@app.delete("/treatment/{treatment_id}")
+def delete_treatment(treatment_id: int, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT patient_id, image FROM treatment_records WHERE id = ?", (treatment_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Treatment record not found")
+
+    cursor.execute("DELETE FROM treatment_records WHERE id = ?", (treatment_id,))
+    _maybe_save_profile_file(cursor, row["patient_id"])
+    conn.commit()
+    conn.close()
+
+    if row["image"]:
+        img_path = (UPLOADS_DIR / Path(row["image"]).name).resolve()
+        if str(img_path).startswith(str(UPLOADS_DIR.resolve())) and img_path.exists():
+            try:
+                img_path.unlink()
+            except OSError:
+                pass
+
+    return {"message": "Treatment deleted", "id": treatment_id}
+
 @app.post("/followup")
 def add_followup(data: FollowupCreate, _admin: str = Depends(require_admin)):
     conn = get_connection()
@@ -2012,6 +2209,45 @@ def get_followups(patient_id: int, _admin: str = Depends(require_admin)):
     conn.close()
 
     return [dict(r) for r in rows]
+
+@app.put("/followup/{followup_id}")
+def update_followup(followup_id: int, data: FollowupUpdate, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT patient_id FROM followups WHERE id = ?", (followup_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+
+    cursor.execute(
+        """
+        UPDATE followups
+        SET date = ?, next_followup_date = ?, status = ?, progress_rating = ?, notes = ?
+        WHERE id = ?
+        """,
+        (data.date.strip(), data.next_followup_date, data.status.strip(), data.progress_rating, data.notes, followup_id),
+    )
+    _maybe_save_profile_file(cursor, row["patient_id"])
+    conn.commit()
+    conn.close()
+    return {"message": "Follow-up updated", "id": followup_id}
+
+@app.delete("/followup/{followup_id}")
+def delete_followup(followup_id: int, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT patient_id FROM followups WHERE id = ?", (followup_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+
+    cursor.execute("DELETE FROM followups WHERE id = ?", (followup_id,))
+    _maybe_save_profile_file(cursor, row["patient_id"])
+    conn.commit()
+    conn.close()
+    return {"message": "Follow-up deleted", "id": followup_id}
 
 @app.get("/dashboard")
 @app.get("/dashboard-data")
@@ -2090,6 +2326,61 @@ def add_patient_package(data: PatientPackageCreate, _admin: str = Depends(requir
     conn.commit()
     conn.close()
     return {"message": "Package assigned"}
+
+@app.put("/patient-package/{pp_id}")
+def update_patient_package(pp_id: int, data: PatientPackageUpdate, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT pp.patient_id, pkg.sessions
+        FROM patient_packages pp
+        JOIN packages pkg ON pkg.id = pp.package_id
+        WHERE pp.id = ?
+        """,
+        (pp_id,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Patient package not found")
+
+    if data.used_sessions < 0 or data.used_sessions > row["sessions"]:
+        conn.close()
+        raise HTTPException(status_code=400, detail="已用堂數超出套餐總堂數範圍 (Invalid used sessions)")
+
+    status = data.status.strip() or "Active"
+    if data.used_sessions >= row["sessions"] and status == "Active":
+        status = "Completed"
+
+    cursor.execute(
+        """
+        UPDATE patient_packages
+        SET used_sessions = ?, expiry_date = ?, status = ?
+        WHERE id = ?
+        """,
+        (data.used_sessions, data.expiry_date, status, pp_id),
+    )
+    _maybe_save_profile_file(cursor, row["patient_id"])
+    conn.commit()
+    conn.close()
+    return {"message": "Patient package updated", "id": pp_id, "status": status}
+
+@app.delete("/patient-package/{pp_id}")
+def delete_patient_package(pp_id: int, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT patient_id FROM patient_packages WHERE id = ?", (pp_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Patient package not found")
+
+    cursor.execute("DELETE FROM patient_packages WHERE id = ?", (pp_id,))
+    _maybe_save_profile_file(cursor, row["patient_id"])
+    conn.commit()
+    conn.close()
+    return {"message": "Patient package deleted", "id": pp_id}
 
 @app.get("/patient-packages/{patient_id}")
 def get_patient_packages(patient_id: int, _admin: str = Depends(require_admin)):
