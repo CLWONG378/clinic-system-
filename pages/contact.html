@@ -30,7 +30,7 @@
         </div>
     </header>
 
-<nav>
+    <nav>
         <a href="/pages/index.html" data-key="home">Home</a>
         <a href="/pages/about.html" data-key="about">About</a>
         <a href="/pages/services.html" data-key="services">Services</a>
@@ -45,17 +45,17 @@
 
             <div class="contact-info">
                 <p>
-                    <strong><span data-key="address_label">診所地址：</span></strong> 
+                    <strong><span data-key="address_label">診所地址：</span></strong>
                     <span data-key="address_text">香港九龍旺角彌敦道582號信和中心902室</span>
                 </p>
                 <p>
-                    <strong><span data-key="phone_label">電話號碼：</span></strong> 
+                    <strong><span data-key="phone_label">電話號碼：</span></strong>
                     <span data-key="phone_text">+852 2185 7546</span><br>
-                    <strong><span data-key="whatsapp_label">WhatsApp：</span></strong> 
+                    <strong><span data-key="whatsapp_label">WhatsApp：</span></strong>
                     <span data-key="whatsapp_text">+852 9488 7570</span>
                 </p>
                 <p>
-                    <strong><span data-key="email_label">電郵地址：</span></strong> 
+                    <strong><span data-key="email_label">電郵地址：</span></strong>
                     <span data-key="email_text">lohas633@gmail.com</span>
                 </p>
             </div>
@@ -71,6 +71,12 @@
         <section class="booking-section">
             <h2 data-key="inquiry_title">查詢表格</h2>
             <form id="contact-form">
+                <!-- Honeypot field for basic bot filtering -->
+                <div style="position:absolute;left:-9999px;opacity:0;pointer-events:none;" aria-hidden="true">
+                    <label for="contact-website">Website</label>
+                    <input id="contact-website" name="website" type="text" tabindex="-1" autocomplete="off">
+                </div>
+
                 <label for="contact-name" data-key="name">姓名</label>
                 <input id="contact-name" type="text" placeholder="請輸入姓名" required>
 
@@ -82,6 +88,7 @@
 
                 <button type="submit" data-key="submit_inquiry">送出查詢</button>
             </form>
+            <div id="contact-status" role="status" aria-live="polite" style="margin-top: 12px; font-weight: 600;"></div>
         </section>
     </main>
 
@@ -91,6 +98,84 @@
 
     <!-- Scripts -->
     <script src="/assets/js/script.js"></script>
+    <script>
+    (function () {
+      const form = document.getElementById("contact-form");
+      const statusEl = document.getElementById("contact-status");
+      if (!form || form.dataset.contactBound === "1") return;
+      form.dataset.contactBound = "1";
+
+      function escapeHtml(text) {
+        return String(text || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const honeypot = document.getElementById("contact-website");
+        if (honeypot && honeypot.value.trim() !== "") {
+          form.reset();
+          if (statusEl) {
+            statusEl.style.color = "#15803d";
+            statusEl.textContent = "查詢已送出，我們會盡快聯絡您。";
+          }
+          return;
+        }
+
+        const name = document.getElementById("contact-name").value.trim();
+        const phone = document.getElementById("contact-phone").value.trim();
+        const message = document.getElementById("contact-message").value.trim();
+        const submitBtn = form.querySelector('button[type="submit"]');
+
+        if (!name || !phone || !message) {
+          if (statusEl) {
+            statusEl.style.color = "#b91c1c";
+            statusEl.textContent = "請填寫姓名、電話及留言內容。";
+          }
+          return;
+        }
+
+        if (submitBtn) submitBtn.disabled = true;
+        if (statusEl) {
+          statusEl.style.color = "#374151";
+          statusEl.textContent = "正在送出查詢...";
+        }
+
+        try {
+          const res = await fetch("/contact", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name, phone, message }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.detail || `HTTP ${res.status}`);
+          }
+
+          form.reset();
+          if (statusEl) {
+            statusEl.style.color = "#15803d";
+            statusEl.textContent = data.message || "查詢已送出，我們會盡快聯絡您。";
+          }
+        } catch (err) {
+          const waText = encodeURIComponent(`姓名: ${name}\n電話: ${phone}\n查詢: ${message}`);
+          const waUrl = `https://wa.me/85294887570?text=${waText}`;
+          if (statusEl) {
+            statusEl.style.color = "#b91c1c";
+            statusEl.innerHTML =
+              `未能直接送出（${escapeHtml(err.message)}）。你亦可 ` +
+              `<a href="${waUrl}" target="_blank" rel="noopener noreferrer">經 WhatsApp 發送</a>。`;
+          }
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
+    })();
+    </script>
 
 </body>
 

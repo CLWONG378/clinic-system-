@@ -177,6 +177,19 @@ def create_tables():
     )
     """)
 
+    # 9. Public Contact Inquiries
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS inquiries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        phone_normalized TEXT,
+        message TEXT NOT NULL,
+        status TEXT DEFAULT 'New',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
     # Safe migrations for existing clinic.db files
     _ensure_column(cursor, "patients", "member_code", "TEXT")
     _ensure_column(cursor, "patients", "phone_normalized", "TEXT")
@@ -215,6 +228,10 @@ def create_tables():
 
     _ensure_column(cursor, "patient_packages", "expiry_date", "TEXT")
 
+    _ensure_column(cursor, "inquiries", "phone_normalized", "TEXT")
+    _ensure_column(cursor, "inquiries", "status", "TEXT DEFAULT 'New'")
+    _ensure_column(cursor, "inquiries", "created_at", "TEXT")
+
     # Backfill normalized phones for existing patients
     cursor.execute(
         "SELECT id, phone FROM patients WHERE phone IS NOT NULL AND (phone_normalized IS NULL OR phone_normalized = '')"
@@ -225,11 +242,12 @@ def create_tables():
             (normalize_phone(row["phone"]), row["id"])
         )
 
-    # Helpful indexes for calendar, profile lookups, and duplicate slot prevention
+    # Helpful indexes for calendar, profile lookups, inquiries, and duplicate slot prevention
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_patients_phone_norm ON patients(phone_normalized)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_appointments_date_doctor ON appointments(appointment_date, doctor)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_payments_patient_id ON payments(patient_id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_receipts_patient_id ON receipts(patient_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_inquiries_created_at ON inquiries(created_at)")
     cursor.execute("""
     CREATE UNIQUE INDEX IF NOT EXISTS uq_active_appointment_slot
     ON appointments (doctor, appointment_date, appointment_time)

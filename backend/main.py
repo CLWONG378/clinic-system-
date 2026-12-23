@@ -343,6 +343,15 @@ class AdminLoginRequest(BaseModel):
     username: str
     password: str
 
+class ContactInquiryCreate(BaseModel):
+    name: str
+    phone: str
+    message: str
+    website: Optional[str] = ""  # Optional honeypot field
+
+class InquiryStatusUpdate(BaseModel):
+    status: str
+
 class MemberLoginRequest(BaseModel):
     phone: Optional[str] = ""
     email: Optional[str] = ""
@@ -652,6 +661,41 @@ def favicon():
     if favicon_path.exists():
         return FileResponse(favicon_path)
     return {"message": "No favicon set"}
+
+@app.post("/contact")
+def create_contact_inquiry(data: ContactInquiryCreate):
+    if (data.website or "").strip():
+        return {"message": "查詢已送出，我們會盡快聯絡您", "id": 0}
+
+    clean_name = (data.name or "").strip()
+    clean_phone = (data.phone or "").strip()
+    clean_message = (data.message or "").strip()
+
+    if not clean_name or not clean_phone or not clean_message:
+        raise HTTPException(
+            status_code=400,
+            detail="請填寫姓名、電話及留言內容 (Name, phone, and message are required)",
+        )
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        INSERT INTO inquiries (name, phone, phone_normalized, message, status, created_at)
+        VALUES (?, ?, ?, ?, 'New', ?)
+        """,
+        (clean_name, clean_phone, normalize_phone(clean_phone), clean_message, now_iso),
+    )
+    inquiry_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+
+    return {
+        "message": "查詢已送出，我們會盡快聯絡您",
+        "id": inquiry_id,
+        "created_at": now_iso,
+    }
 
 @app.get("/booked-slots")
 def get_booked_slots(doctor: str, appointment_date: str):
@@ -1130,6 +1174,55 @@ def create_package(data: PackageCreate, _admin: str = Depends(require_admin)):
     return {"id": package_id, "message": "Package created"}
 
 # --- Protected Admin API Endpoints (Require HttpOnly Admin Session Cookie) ---
+
+@app.get("/inquiries")
+def list_inquiries(status: Optional[str] = None, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    if status and status.strip():
+        cursor.execute(
+            """
+            SELECT id, name, phone, phone_normalized, message, status, created_at
+            FROM inquiries
+            WHERE status = ?
+            ORDER BY id DESC
+            """,
+            (status.strip(),),
+        )
+    else:
+        cursor.execute(
+            """
+            SELECT id, name, phone, phone_normalized, message, status, created_at
+            FROM inquiries
+            ORDER BY id DESC
+            """
+        )
+
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+@app.patch("/inquiries/{inquiry_id}/status")
+def update_inquiry_status(
+    inquiry_id: int,
+    data: InquiryStatusUpdate,
+    _admin: str = Depends(require_admin),
+):
+    allowed = {"New", "Contacted", "Resolved"}
+    new_status = (data.status or "").strip()
+    if new_status not in allowed:
+        raise HTTPException(status_code=400, detail="Invalid inquiry status")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE inquiries SET status = ? WHERE id = ?", (new_status, inquiry_id))
+    if cursor.rowcount == 0:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Inquiry not found")
+    conn.commit()
+    conn.close()
+    return {"id": inquiry_id, "status": new_status}
 
 @app.post("/payment/confirm")
 def confirm_payment(data: PaymentConfirm, _admin: str = Depends(require_admin)):
@@ -1894,6 +1987,9 @@ def dashboard_data(_admin: str = Depends(require_admin)):
     )
     services = cursor.fetchall()
 
+    cursor.execute("SELECT COUNT(*) FROM inquiries WHERE status = 'New'")
+    new_inquiries = cursor.fetchone()[0]
+
     conn.close()
 
     return {
@@ -1902,6 +1998,7 @@ def dashboard_data(_admin: str = Depends(require_admin)):
         "treatments": treatments,
         "followups": followups,
         "paid_amount_hkd": paid_amount_hkd,
+        "new_inquiries": new_inquiries,
         "services": [
             {"name": s["service"], "count": s["cnt"]}
             for s in services
