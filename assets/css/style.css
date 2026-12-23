@@ -310,6 +310,127 @@ form button[type="submit"] {
     text-align: center;
 }
 
+.dashboard-card.is-clickable {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    text-align: left;
+    background: #ffffff;
+    color: #111827;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    padding: 16px;
+    cursor: pointer;
+    pointer-events: auto;
+    position: relative;
+    z-index: 2;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.dashboard-card.is-clickable:hover,
+.dashboard-card.is-clickable:focus-visible {
+    background: #ffffff;
+    border-color: #2b7a78;
+    box-shadow: 0 4px 12px rgba(43, 122, 120, 0.14);
+    transform: translateY(-1px);
+    outline: 2px solid rgba(43, 122, 120, 0.35);
+    outline-offset: 1px;
+}
+
+.dashboard-card.is-clickable.is-active {
+    background: #f0fdfa;
+    border-color: #2b7a78;
+    box-shadow: 0 0 0 2px rgba(43, 122, 120, 0.22);
+}
+
+.dashboard-card.is-clickable h3 {
+    margin: 0 0 6px;
+    font-size: 0.95rem;
+    color: #374151;
+}
+
+.dashboard-card.is-clickable p {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #111827;
+}
+
+.dashboard-card-hint {
+    display: block;
+    margin-top: 8px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #2b7a78;
+}
+
+.detail-panel {
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 18px;
+    margin: 18px 0 24px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.detail-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #f0f2f5;
+}
+
+.detail-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.detail-search {
+    padding: 7px 10px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    min-width: 220px;
+}
+
+.detail-table-wrap {
+    overflow-x: auto;
+}
+
+.detail-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.detail-table th,
+.detail-table td {
+    border: 1px solid #e5e7eb;
+    padding: 8px 10px;
+    text-align: left;
+    vertical-align: top;
+}
+
+.detail-table th {
+    background: #f9fafb;
+    font-weight: 600;
+}
+
+.detail-link {
+    color: #2b7a78;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.detail-link:hover {
+    text-decoration: underline;
+}
+
 .member-card {
     background: white;
     padding: 20px;
