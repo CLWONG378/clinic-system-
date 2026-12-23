@@ -75,6 +75,19 @@ SERVICE_PRICES_HKD = {
     "online_consultation": 400.0,
 }
 
+# Payment methods that require manual / admin confirmation before marking Paid
+DEFERRED_PAYMENT_KEYWORDS = (
+    "clinic",
+    "到診",
+    "fps",
+    "轉數快",
+    "payme",
+    "alipay",
+    "支付寶",
+    "wechat",
+    "微信",
+)
+
 # --- Security & Session Config ---
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "lohasmedical")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Lohas21857548")
@@ -199,6 +212,11 @@ def require_admin(request: Request) -> str:
 def _maybe_save_profile_file(cursor, patient_id: int) -> None:
     if SAVE_MEMBER_JSON_FILES:
         save_patient_profile_file(cursor, patient_id)
+
+
+def _is_deferred_payment_method(method: Optional[str]) -> bool:
+    clean = (method or "").strip().lower()
+    return any(keyword in clean for keyword in DEFERRED_PAYMENT_KEYWORDS)
 
 
 def _validate_strong_password(password: str) -> Optional[str]:
@@ -744,7 +762,10 @@ def create_booking(booking: Booking):
             cursor, booking.name, booking.phone, booking.email or ""
         )
 
-        is_paid = (booking.payment_status or "").lower() == "paid"
+        # Enforce server-side rule: deferred payment methods must stay Unpaid until admin confirms
+        requested_paid = (booking.payment_status or "").lower() == "paid"
+        is_deferred = _is_deferred_payment_method(booking.payment_method)
+        is_paid = requested_paid and not is_deferred
         appt_status = "Confirmed" if is_paid else "Pending"
         pay_status = "Paid" if is_paid else "Unpaid"
         resolved_amount = (
@@ -855,8 +876,55 @@ def create_booking(booking: Booking):
         "status": appt_status,
         "payment_status": pay_status,
         "amount": resolved_amount,
+        "expected_amount": SERVICE_PRICES_HKD.get(booking.service, float(booking.amount or 0.0)),
         "google_event_id": google_event_id,
         "receipt": receipt_info,
+    }
+
+@app.get("/booking/{appointment_id}/status")
+def get_booking_status(appointment_id: int):
+    """Public non-PII status check for /pages/booking-status.html polling."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT
+            a.id,
+            a.service,
+            a.doctor,
+            a.appointment_date,
+            a.appointment_time,
+            a.status,
+            a.payment_status,
+            p.member_code,
+            r.id AS receipt_id,
+            r.receipt_no
+        FROM appointments a
+        LEFT JOIN patients p ON a.patient_id = p.id
+        LEFT JOIN receipts r ON r.appointment_id = a.id
+        WHERE a.id = ?
+        ORDER BY r.id DESC
+        LIMIT 1
+        """,
+        (appointment_id,),
+    )
+    row = cursor.fetchone()
+    conn.close()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Booking not found")
+
+    return {
+        "id": row["id"],
+        "member_code": row["member_code"] or "NA",
+        "service": row["service"],
+        "doctor": row["doctor"],
+        "appointment_date": row["appointment_date"],
+        "appointment_time": row["appointment_time"],
+        "status": row["status"],
+        "payment_status": row["payment_status"],
+        "receipt_no": row["receipt_no"],
+        "receipt_download_url": f"/receipt/{row['receipt_id']}/download" if row["receipt_id"] else None,
     }
 
 @app.post("/patient/check-phone")

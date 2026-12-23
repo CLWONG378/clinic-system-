@@ -22,13 +22,13 @@
   </header>
 
   <nav>
-    <a href="/admin/dashboard.html" data-key="nav_dashboard">Dashboard</a>
-    <a href="/admin/calendar.html" data-key="nav_calendar">Calendar</a>
-    <a href="/admin/packages.html" data-key="nav_packages">Packages</a>
-    <a href="/admin/member-profile.html" data-key="nav_member_profile">Member Profile</a>
-    <a href="/admin/booking.html" data-key="nav_admin_booking">Admin Booking</a>
-    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer" data-key="nav_public_booking">Public Booking (New Tab)</a>
-    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;" data-key="btn_logout">Logout</button>
+    <a href="/admin/dashboard.html" data-key="nav_dashboard">儀表板</a>
+    <a href="/admin/calendar.html" data-key="nav_calendar">日曆</a>
+    <a href="/admin/packages.html" data-key="nav_packages">套餐管理</a>
+    <a href="/admin/member-profile.html" data-key="nav_member_profile">會員檔案</a>
+    <a href="/admin/booking.html" data-key="nav_admin_booking">後台預約</a>
+    <a href="/pages/booking.html" target="_blank" rel="noopener noreferrer" data-key="nav_public_booking">前台預約 (新分頁)</a>
+    <button id="admin-logout-btn" type="button" style="margin-left: 8px; padding: 6px 12px; cursor: pointer;" data-key="btn_logout">登出</button>
   </nav>
 
   <main>
@@ -36,16 +36,16 @@
       <h2 data-key="heading_admin_booking">新增預約 (Create Booking as Admin)</h2>
 
       <form id="admin-booking-form">
-        <label for="b-name">姓名 (Name)</label>
+        <label for="b-name" data-key="lbl_name">姓名 (Name)</label>
         <input id="b-name" type="text" required>
 
-        <label for="b-phone">電話 (Phone)</label>
+        <label for="b-phone" data-key="lbl_phone">電話 (Phone)</label>
         <input id="b-phone" type="tel" required>
 
-        <label for="b-email">電郵 (Email)</label>
+        <label for="b-email" data-key="lbl_email">電郵 (Email)</label>
         <input id="b-email" type="email">
 
-        <label for="b-service">服務 (Service)</label>
+        <label for="b-service" data-key="th_service">服務 (Service)</label>
         <select id="b-service" required>
           <option value="spinal_correction">脊柱矯正 (Spinal Correction)</option>
           <option value="pain_rehabilitation">疼痛康復 (Pain Rehabilitation)</option>
@@ -58,25 +58,35 @@
           <option value="online_consultation">網上診症 (Online Consultation)</option>
         </select>
 
-        <label for="b-doctor">醫師 (Doctor)</label>
+        <label for="b-doctor" data-key="th_doctor">醫師 (Doctor)</label>
         <select id="b-doctor" required>
           <option value="wong_yat_tak">王溢德 醫師 (Dr. Wong Yat Tak)</option>
           <option value="wong_yat_ki">王溢琪 醫師 (Dr. Wong Yat Ki)</option>
         </select>
 
-        <label for="b-date">日期 (Date)</label>
+        <label for="b-date" data-key="th_date">日期 (Date)</label>
         <input id="b-date" type="date" required>
 
-        <label for="b-time">時間 (Time)</label>
+        <label for="b-time" data-key="th_time">時間 (Time)</label>
         <input id="b-time" type="time" value="10:00" required>
+
+        <label for="b-payment-method">付款方式 (Payment Method)</label>
+        <select id="b-payment-method">
+          <option value="Pay at Clinic">到診付款 (Pay at Clinic)</option>
+          <option value="FPS (轉數快)">轉數快 (FPS)</option>
+          <option value="PayMe">PayMe</option>
+          <option value="AlipayHK / WeChat Pay">AlipayHK / WeChat Pay</option>
+          <option value="Cash">現金 (Cash)</option>
+          <option value="Card">信用卡 / EPS (Card)</option>
+        </select>
 
         <label for="b-payment-status">付款狀態 (Payment Status)</label>
         <select id="b-payment-status">
-          <option value="Unpaid">Unpaid</option>
-          <option value="Paid">Paid</option>
+          <option value="Unpaid">Unpaid (未付款 — 需管理員確認後開立收據)</option>
+          <option value="Paid">Paid (已收款 — 立即開立收據，僅限現金/刷卡)</option>
         </select>
 
-        <label for="b-notes">備註 (Notes)</label>
+        <label for="b-notes" data-key="lbl_notes">備註 (Notes)</label>
         <textarea id="b-notes" rows="3"></textarea>
 
         <button type="submit" style="margin-top: 12px;" data-key="btn_submit_booking">提交預約 (Submit)</button>
@@ -123,6 +133,7 @@
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      statusEl.style.color = "#374151";
       statusEl.textContent = "正在建立預約...";
 
       const payload = {
@@ -133,6 +144,7 @@
         doctor: document.getElementById("b-doctor").value,
         appointment_date: document.getElementById("b-date").value,
         appointment_time: document.getElementById("b-time").value,
+        payment_method: document.getElementById("b-payment-method").value,
         payment_status: document.getElementById("b-payment-status").value,
         source: "admin",
         notes: document.getElementById("b-notes").value.trim(),
@@ -157,8 +169,16 @@
         return;
       }
 
+      const receiptInfo = data.receipt && data.receipt.receipt_no
+        ? ` | 收據：${data.receipt.receipt_no}`
+        : ` | 付款狀態：${data.payment_status || "Unpaid"}`;
+
       statusEl.style.color = "#15803d";
-      statusEl.innerHTML = `已建立預約 (#${data.appointment_id}) — <a href="/admin/member-profile.html?id=${data.patient_id}">開啟會員檔案</a> | <a href="/admin/calendar.html">返回行事曆</a>`;
+      statusEl.innerHTML =
+        `已建立預約 (#${data.appointment_id}) | 會員編號：${data.member_code || "NA"}${receiptInfo} — ` +
+        `<a href="/admin/member-profile.html?id=${data.patient_id}">開啟會員檔案</a> | ` +
+        `<a href="/admin/calendar.html">返回行事曆</a>`;
+
       form.reset();
       if (dateInput) dateInput.value = new Date().toISOString().slice(0, 10);
     });

@@ -17,6 +17,49 @@ const SERVICE_PRICES = {
     online_consultation: 400
 };
 
+const METHOD_CONFIG = {
+    clinic: {
+        queryKey: "clinic",
+        apiLabel: "Pay at Clinic",
+        deferred: true,
+        note: "已選擇「到診付款」：系統會先建立會員檔案及預約記錄；收據將於診所確認收款後由管理員開立。"
+    },
+    fps: {
+        queryKey: "fps",
+        apiLabel: "FPS (轉數快)",
+        deferred: true,
+        note: "提交後會顯示 FPS 轉數快識別碼及電話號碼。待確認收款後，頁面會更新為「預約成功」。"
+    },
+    payme: {
+        queryKey: "payme",
+        apiLabel: "PayMe",
+        deferred: true,
+        note: "提交後會顯示 PayMe 二維碼。待確認收款後，頁面會更新為「預約成功」。"
+    },
+    alipay_wechat: {
+        queryKey: "alipay_wechat",
+        apiLabel: "AlipayHK / WeChat Pay",
+        deferred: true,
+        note: "提交後會顯示 AlipayHK 及 WeChat Pay 二維碼。待確認收款後，頁面會更新為「預約成功」。"
+    }
+};
+
+function resolvePaymentMethod(rawValue) {
+    const clean = String(rawValue || "clinic").trim().toLowerCase();
+    if (clean.includes("fps") || clean.includes("轉數快")) return METHOD_CONFIG.fps;
+    if (clean.includes("payme")) return METHOD_CONFIG.payme;
+    if (clean.includes("alipay") || clean.includes("wechat") || clean.includes("支付寶") || clean.includes("微信")) {
+        return METHOD_CONFIG.alipay_wechat;
+    }
+    if (clean.includes("clinic") || clean.includes("到診")) return METHOD_CONFIG.clinic;
+    return {
+        queryKey: clean || "clinic",
+        apiLabel: rawValue || "Pay at Clinic",
+        deferred: true,
+        note: METHOD_CONFIG.clinic.note
+    };
+}
+
 /**
  * Automatically updates the read-only fee display when a service is selected
  */
@@ -24,16 +67,36 @@ function updateSelectedServicePrice() {
     const serviceSelect = document.getElementById("service");
     const amountInput = document.getElementById("payment-amount");
     const amountDisplay = document.getElementById("payment-amount-display");
+    const methodSelect = document.getElementById("payment-method");
     if (!serviceSelect || !amountInput || !amountDisplay) return;
 
+    const methodCfg = resolvePaymentMethod(methodSelect ? methodSelect.value : "clinic");
     const price = SERVICE_PRICES[serviceSelect.value];
+
     if (price !== undefined) {
         amountInput.value = price;
-        amountDisplay.textContent = `HK$ ${price.toLocaleString()}`;
+        amountDisplay.textContent = methodCfg.queryKey === "clinic"
+            ? `HK$ ${price.toLocaleString()}（到診付款 — 需管理員確認後開立收據）`
+            : `HK$ ${price.toLocaleString()}`;
     } else {
         amountInput.value = 0;
         amountDisplay.textContent = "請先選擇服務 (Please select a service)";
     }
+}
+
+function syncPaymentMethodNote() {
+    const methodSelect = document.getElementById("payment-method");
+    const noteBox = document.getElementById("payment-method-note");
+    const payNowCheckbox = document.getElementById("pay-now-checkbox");
+    const paymentFields = document.getElementById("online-payment-fields");
+
+    const methodCfg = resolvePaymentMethod(methodSelect ? methodSelect.value : "clinic");
+    if (noteBox) noteBox.textContent = methodCfg.note;
+    if (payNowCheckbox) payNowCheckbox.checked = !methodCfg.deferred;
+    if (paymentFields) {
+        paymentFields.style.display = methodCfg.queryKey === "clinic" ? "none" : "block";
+    }
+    updateSelectedServicePrice();
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -53,13 +116,10 @@ document.addEventListener("DOMContentLoaded", () => {
         updateSelectedServicePrice();
     }
 
-    // Toggle online payment fields visibility based on checkbox
-    const payNowCheckbox = document.getElementById("pay-now-checkbox");
-    const paymentFields = document.getElementById("online-payment-fields");
-    if (payNowCheckbox && paymentFields) {
-        payNowCheckbox.addEventListener("change", () => {
-            paymentFields.style.display = payNowCheckbox.checked ? "block" : "none";
-        });
+    const methodSelect = document.getElementById("payment-method");
+    if (methodSelect) {
+        methodSelect.addEventListener("change", syncPaymentMethodNote);
+        syncPaymentMethodNote();
     }
 
     // Generate initial 30-minute interval time slot buttons (09:00 - 18:00)
@@ -67,7 +127,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Attach form submission listener
     const form = document.getElementById("booking-form");
-    if (form) {
+    if (form && form.dataset.bookingJsBound !== "1") {
+        form.dataset.bookingJsBound = "1";
         form.addEventListener("submit", handleBookingSubmit);
     }
 });
@@ -165,59 +226,7 @@ function generateTimeSlots(startStr, endStr, intervalMinutes, bookedTimes = []) 
 }
 
 /**
- * Triggers automatic browser download of the generated PDF receipt
- */
-function triggerReceiptDownload(downloadUrl, filename) {
-    const a = document.createElement("a");
-    a.href = downloadUrl;
-    a.setAttribute("download", filename);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-}
-
-/**
- * Renders confirmation summary + PDF receipt download button
- */
-function renderBookingConfirmation(result) {
-    const resultBox = document.getElementById("booking-result");
-    if (!resultBox) return;
-
-    const hasReceipt = result.receipt && result.receipt.download_url;
-    const receiptNo = hasReceipt ? result.receipt.receipt_no : "";
-    const downloadUrl = hasReceipt ? `${API_BASE_URL}${result.receipt.download_url}` : "";
-
-    resultBox.innerHTML = `
-        <div style="padding: 16px; border: 2px solid #2b7a78; border-radius: 8px; background: #f4fbfa;">
-            <h3 style="margin-top: 0; color: #2b7a78;">預約成功！ (Booking Confirmed)</h3>
-            <p><strong>會員編號 (Member ID):</strong> ${result.member_code || "-"}</p>
-            <p><strong>預約編號 (Appointment ID):</strong> #${result.appointment_id}</p>
-            <p><strong>預約狀態 (Status):</strong> ${result.status}</p>
-            <p><strong>付款狀態 (Payment):</strong> ${result.payment_status}</p>
-            ${
-                hasReceipt
-                    ? `
-                        <p><strong>電子收據編號 (Receipt No.):</strong> ${receiptNo}</p>
-                        <a
-                            href="${downloadUrl}"
-                            download="${receiptNo}.pdf"
-                            target="_blank"
-                            style="display: inline-block; margin-top: 10px; padding: 10px 18px; background: #2b7a78; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: bold;"
-                        >
-                            下載電子收據 PDF (Download Receipt)
-                        </a>
-                    `
-                    : `<p>您已選擇到診付款，完成付款後可於診所或會員資料下載電子收據。</p>`
-            }
-            <p style="margin-top: 10px; color: #4b5563;">正在前往會員登入頁查看記錄及收據...</p>
-        </div>
-    `;
-
-    resultBox.scrollIntoView({ behavior: "smooth" });
-}
-
-/**
- * Form Submit Handler with Fetch API + Auto Fee + Redirect to patient.html after payment
+ * Form Submit Handler with Fetch API + 4-way booking-status redirect
  */
 async function handleBookingSubmit(event) {
     event.preventDefault();
@@ -247,14 +256,8 @@ async function handleBookingSubmit(event) {
         return;
     }
 
-    const payNow = document.getElementById("pay-now-checkbox")?.checked ?? false;
+    const methodCfg = resolvePaymentMethod(document.getElementById("payment-method")?.value || "clinic");
     const amountVal = SERVICE_PRICES[selectedService] ?? 0;
-    const methodVal = document.getElementById("payment-method")?.value || "Online";
-
-    if (payNow && amountVal <= 0) {
-        alert("請先選擇服務以計算診症金額 (Please select a service first)");
-        return;
-    }
 
     const submitBtn = document.getElementById("submit-booking-btn");
     if (submitBtn) {
@@ -270,9 +273,10 @@ async function handleBookingSubmit(event) {
         doctor: selectedDoctor,
         appointment_date: selectedDate,
         appointment_time: selectedTime,
-        payment_status: payNow ? "Paid" : "Unpaid",
-        amount: payNow ? amountVal : 0,
-        payment_method: payNow ? methodVal : ""
+        source: "web",
+        payment_status: "Unpaid",
+        amount: amountVal,
+        payment_method: methodCfg.apiLabel
     };
 
     try {
@@ -297,32 +301,24 @@ async function handleBookingSubmit(event) {
         }
 
         const result = await response.json();
-        const submittedPhone = booking.phone;
-        const isPaid = payNow || String(result.payment_status || "").toLowerCase() === "paid";
+        const qs = new URLSearchParams({
+            booking_id: String(result.appointment_id || ""),
+            member_code: String(result.member_code || ""),
+            method: methodCfg.queryKey,
+            amount: String(result.expected_amount ?? amountVal ?? 0)
+        });
 
-        // Render confirmation card
-        renderBookingConfirmation(result);
-
-        // Reset form state on success
-        document.getElementById("booking-form").reset();
-        document.querySelectorAll(".selected").forEach(el => el.classList.remove("selected"));
-        document.getElementById("selected-doctor").value = "";
-        document.getElementById("appointment-time").value = "";
-        const paymentFields = document.getElementById("online-payment-fields");
-        if (paymentFields) paymentFields.style.display = "block";
-        updateSelectedServicePrice();
-        generateTimeSlots("09:00", "18:00", 30, []);
-
-        if (isPaid) {
-            const qPhone = encodeURIComponent(submittedPhone || "");
-            setTimeout(() => {
-                window.location.href = `/pages/patient.html?phone=${qPhone}&from=payment`;
-            }, 1200);
-        }
-
+        window.location.href = `/pages/booking-status.html?${qs.toString()}`;
     } catch (error) {
         console.error("Booking error:", error);
-        alert("預約提交失敗，請稍後再試。 (Booking submission failed. Please try again.)");
+        const resultBox = document.getElementById("booking-result");
+        if (resultBox) {
+            resultBox.innerHTML =
+                `<div style="padding:14px;border:1px solid #b91c1c;border-radius:8px;background:#fef2f2;color:#b91c1c;">` +
+                `預約失敗：${error.message || "請稍後再試"}</div>`;
+        } else {
+            alert("預約提交失敗，請稍後再試。 (Booking submission failed. Please try again.)");
+        }
     } finally {
         if (submitBtn) {
             submitBtn.disabled = false;
