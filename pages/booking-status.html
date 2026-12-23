@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-hk">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>預約狀態及付款指示 - 樂活醫療 lohas medical</title>
+    <link rel="stylesheet" href="/assets/css/style.css">
+    <style>
+        .status-card {
+            max-width: 680px;
+            margin: 24px auto;
+            padding: 24px;
+            border-radius: 10px;
+            border: 1px solid #d1d5db;
+            background: #ffffff;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 999px;
+            font-size: 0.9rem;
+            font-weight: bold;
+            margin-bottom: 12px;
+        }
+
+        .badge-pending {
+            background: #fef9c3;
+            color: #854d0e;
+            border: 1px solid #eab308;
+        }
+
+        .badge-paid {
+            background: #dcfce7;
+            color: #166534;
+            border: 1px solid #22c55e;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: 140px 1fr;
+            gap: 8px 12px;
+            margin: 16px 0;
+            padding: 14px;
+            background: #f8fafc;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+        }
+
+        .info-label {
+            font-weight: bold;
+            color: #475569;
+        }
+
+        .payment-panel {
+            margin-top: 18px;
+            padding: 16px;
+            border-radius: 8px;
+            background: #f0fdfa;
+            border: 1px solid #99f6e4;
+        }
+
+        .qr-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            justify-content: center;
+            margin: 14px 0;
+        }
+
+        .qr-box {
+            text-align: center;
+            background: #ffffff;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #cbd5e1;
+            min-width: 180px;
+        }
+
+        .qr-box img {
+            width: 160px;
+            height: 160px;
+            object-fit: contain;
+            display: block;
+            margin: 0 auto 8px auto;
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+
+        .btn-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 18px;
+        }
+
+        .btn-primary {
+            display: inline-block;
+            padding: 10px 18px;
+            background: #2b7a78;
+            color: #ffffff;
+            text-decoration: none;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .btn-secondary {
+            display: inline-block;
+            padding: 10px 18px;
+            background: #e2e8f0;
+            color: #1e293b;
+            text-decoration: none;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .poll-note {
+            margin-top: 12px;
+            font-size: 0.85rem;
+            color: #64748b;
+        }
+
+        @media (max-width: 520px) {
+            .info-grid {
+                grid-template-columns: 1fr;
+                gap: 4px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <img src="/assets/images/logo.png" alt="樂活醫療 lohas medical logo">
+        <h1 data-key="clinic_name">樂活醫療 lohas medical</h1>
+        <p data-key="tagline">以愛為本 用心服務</p>
+        <div class="language-switch">
+            <button type="button" onclick="changeLanguage('en')">English</button>
+            <button type="button" onclick="changeLanguage('zh-cn')">简体</button>
+            <button type="button" onclick="changeLanguage('zh-hk')">繁體</button>
+        </div>
+    </header>
+
+    <nav>
+        <a href="/pages/index.html" data-key="home">Home</a>
+        <a href="/pages/about.html" data-key="about">About</a>
+        <a href="/pages/services.html" data-key="services">Services</a>
+        <a href="/pages/contact.html" data-key="contact">Contact</a>
+        <a href="/pages/booking.html" data-key="booking">Book Appointment</a>
+        <a href="/pages/patient.html" class="nav-login-link" data-key="member_login">Login</a>
+    </nav>
+
+    <main>
+        <section class="status-card">
+            <span id="status-badge" class="status-badge badge-pending">等待確認付款 (Pending Payment)</span>
+            <h2 id="status-heading" style="margin-top: 4px; color: #2b7a78;">已收到您的預約申請</h2>
+            <p id="status-subtitle" style="color: #475569; margin-bottom: 12px;">
+                系統已建立您的會員檔案及預約記錄，請按以下指示完成付款。
+            </p>
+
+            <div class="info-grid">
+                <div class="info-label">預約編號 (Booking ID)</div>
+                <div id="info-booking-id">-</div>
+
+                <div class="info-label">會員編號 (Member Code)</div>
+                <div id="info-member-code">-</div>
+
+                <div class="info-label">服務 (Service)</div>
+                <div id="info-service">載入中...</div>
+
+                <div class="info-label">醫師 (Doctor)</div>
+                <div id="info-doctor">載入中...</div>
+
+                <div class="info-label">預約時間 (Date / Time)</div>
+                <div id="info-datetime">載入中...</div>
+
+                <div class="info-label">付款方式 (Method)</div>
+                <div id="info-method">-</div>
+
+                <div class="info-label">應付金額 (Amount)</div>
+                <div id="info-amount">-</div>
+
+                <div class="info-label">付款狀態 (Payment)</div>
+                <div id="info-payment-status">Unpaid</div>
+            </div>
+
+            <!-- Payment Instructions Panel (Hidden once Paid) -->
+            <div id="payment-instructions" class="payment-panel">
+                <h3 id="payment-title" style="margin-top: 0; color: #115e59;">付款指示</h3>
+                <div id="payment-body"></div>
+            </div>
+
+            <!-- Receipt Panel (Shown once Paid) -->
+            <div id="receipt-panel" class="payment-panel" style="display: none; background: #f0fdf4; border-color: #86efac;">
+                <h3 style="margin-top: 0; color: #166534;">付款已確認 — 預約成功</h3>
+                <p>感謝您的付款！電子收據已準備就緒：</p>
+                <p><strong>收據編號 (Receipt No.)：</strong><span id="receipt-no">-</span></p>
+                <a id="receipt-download-btn" href="#" target="_blank" class="btn-primary" style="display: none;">
+                    下載電子收據 PDF (Download Receipt)
+                </a>
+            </div>
+
+            <div class="btn-row">
+                <button type="button" id="refresh-status-btn" class="btn-secondary">立即重新整理狀態</button>
+                <a href="/pages/patient.html" class="btn-primary">前往會員中心查看記錄</a>
+                <a href="/pages/booking.html" class="btn-secondary">返回預約頁</a>
+            </div>
+
+            <p id="poll-note" class="poll-note">
+                此頁面會每 10 秒自動檢查最新付款狀態（管理員確認收款後將自動更新為「預約成功」）。
+            </p>
+        </section>
+    </main>
+
+    <footer>
+        <p>&copy; 2026 樂活醫療 lohas medical. All rights reserved.</p>
+    </footer>
+
+    <script src="/assets/js/script.js"></script>
+    <script>
+        (function () {
+            const API_BASE_URL = window.location.origin.startsWith("http")
+                ? window.location.origin
+                : "https://lohasmedical.synology.me";
+
+            const params = new URLSearchParams(window.location.search);
+            const bookingId = params.get("booking_id") || "";
+            const memberCodeParam = params.get("member_code") || "";
+            const methodKey = (params.get("method") || "clinic").toLowerCase();
+            const amountParam = params.get("amount") || "0";
+
+            const SERVICE_LABELS = {
+                pain_rehabilitation: "疼痛康復 (Pain Rehabilitation)",
+                spinal_correction: "脊柱矯正 (Spinal Correction)",
+                postpartum_recovery: "產後康復 (Postpartum Recovery)",
+                posture_adjustment: "體態調整 (Posture Adjustment)",
+                foot_treatment: "足科治療 (Foot Treatment)",
+                chinese_orthopedics: "中醫骨科 (Chinese Orthopedics)",
+                psychological_consultation: "心理諮詢 (Psychological Consultation)",
+                nutrition: "營養食療 (Nutrition)",
+                online_consultation: "網上診症 (Online Consultation)"
+            };
+
+            const DOCTOR_LABELS = {
+                wong_yat_tak: "王溢德 醫師 (Dr. Wong Yat Tak)",
+                wong_yat_ki: "王溢琪 醫師 (Dr. Wong Yat Ki)"
+            };
+
+            const METHOD_LABELS = {
+                clinic: "到診付款 (Pay at Clinic)",
+                fps: "轉數快 (FPS)",
+                payme: "PayMe",
+                alipay_wechat: "AlipayHK / WeChat Pay"
+            };
+
+            document.getElementById("info-booking-id").textContent = bookingId ? `#${bookingId}` : "-";
+            document.getElementById("info-member-code").textContent = memberCodeParam || "-";
+            document.getElementById("info-method").textContent = METHOD_LABELS[methodKey] || methodKey;
+            document.getElementById("info-amount").textContent = Number(amountParam) > 0
+                ? `HK$ ${Number(amountParam).toLocaleString()}`
+                : "待確認";
+
+            function renderPaymentInstructions() {
+                const titleEl = document.getElementById("payment-title");
+                const bodyEl = document.getElementById("payment-body");
+
+                if (methodKey === "fps") {
+                    titleEl.textContent = "轉數快 (FPS) 付款指示";
+                    bodyEl.innerHTML = `
+                        <p>請使用銀行 App 透過 <strong>FPS 轉數快</strong> 轉帳 <strong>HK$ ${Number(amountParam).toLocaleString()}</strong>：</p>
+                        <ul>
+                            <li><strong>FPS 識別碼 / 電話：</strong>請填寫診所 FPS 號碼</li>
+                            <li><strong>備註 (Remark)：</strong><code>#${bookingId} ${memberCodeParam}</code></li>
+                        </ul>
+                        <p>轉帳後，請將入數截圖發送給診所，管理員確認收款後將自動更新狀態並開立 PDF 收據。</p>
+                    `;
+                } else if (methodKey === "payme") {
+                    titleEl.textContent = "PayMe 付款指示";
+                    bodyEl.innerHTML = `
+                        <p>請掃描以下 <strong>PayMe</strong> 二維碼付款 <strong>HK$ ${Number(amountParam).toLocaleString()}</strong>，並於訊息備註填寫 <code>#${bookingId}</code>：</p>
+                        <div class="qr-grid">
+                            <div class="qr-box">
+                                <img src="/assets/images/payme-qr.png" alt="PayMe QR Code" onerror="this.style.display='none';">
+                                <div><strong>PayMe</strong></div>
+                            </div>
+                        </div>
+                        <p>付款完成後請截圖通知診所，管理員確認後將自動更新狀態及發出電子收據。</p>
+                    `;
+                } else if (methodKey === "alipay_wechat") {
+                    titleEl.textContent = "AlipayHK / WeChat Pay 付款指示";
+                    bodyEl.innerHTML = `
+                        <p>請選擇以下其中一個二維碼付款 <strong>HK$ ${Number(amountParam).toLocaleString()}</strong>，並備註 <code>#${bookingId}</code>：</p>
+                        <div class="qr-grid">
+                            <div class="qr-box">
+                                <img src="/assets/images/alipay-qr.png" alt="AlipayHK QR Code" onerror="this.style.display='none';">
+                                <div><strong>AlipayHK 支付寶香港</strong></div>
+                            </div>
+                            <div class="qr-box">
+                                <img src="/assets/images/wechat-qr.png" alt="WeChat Pay QR Code" onerror="this.style.display='none';">
+                                <div><strong>WeChat Pay 微信支付</strong></div>
+                            </div>
+                        </div>
+                        <p>付款完成後請截圖通知診所，管理員確認後將自動更新狀態及發出電子收據。</p>
+                    `;
+                } else {
+                    titleEl.textContent = "到診付款 (Pay at Clinic)";
+                    bodyEl.innerHTML = `
+                        <p>您已選擇 <strong>到診付款</strong>。您的會員檔案及預約時段已為您保留。</p>
+                        <p>請於預約當日蒞臨診所付款，收款確認後由管理員為您更新狀態並開立電子收據。</p>
+                    `;
+                }
+            }
+
+            let pollTimer = null;
+
+            async function fetchStatus() {
+                if (!bookingId) return;
+                try {
+                    const res = await fetch(`${API_BASE_URL}/booking/${encodeURIComponent(bookingId)}/status`, {
+                        cache: "no-store"
+                    });
+                    if (!res.ok) return;
+
+                    const data = await res.json();
+                    document.getElementById("info-member-code").textContent = data.member_code || memberCodeParam || "-";
+                    document.getElementById("info-service").textContent = SERVICE_LABELS[data.service] || data.service || "-";
+                    document.getElementById("info-doctor").textContent = DOCTOR_LABELS[data.doctor] || data.doctor || "-";
+                    document.getElementById("info-datetime").textContent = `${data.appointment_date || "-"} ${data.appointment_time || ""}`.trim();
+                    document.getElementById("info-payment-status").textContent = data.payment_status || "Unpaid";
+
+                    const isPaid = String(data.payment_status || "").toLowerCase() === "paid";
+                    if (isPaid) {
+                        const badge = document.getElementById("status-badge");
+                        badge.className = "status-badge badge-paid";
+                        badge.textContent = "已確認付款 — 預約成功 (Confirmed)";
+
+                        document.getElementById("status-heading").textContent = "預約成功！";
+                        document.getElementById("status-subtitle").textContent = "您的款項已確認，我們期待為您服務。";
+                        document.getElementById("payment-instructions").style.display = "none";
+
+                        const receiptPanel = document.getElementById("receipt-panel");
+                        receiptPanel.style.display = "block";
+                        document.getElementById("receipt-no").textContent = data.receipt_no || "-";
+
+                        const dlBtn = document.getElementById("receipt-download-btn");
+                        if (data.receipt_download_url) {
+                            dlBtn.href = `${API_BASE_URL}${data.receipt_download_url}`;
+                            dlBtn.style.display = "inline-block";
+                        }
+
+                        document.getElementById("poll-note").textContent = "狀態已完成更新，已停止自動重新整理。";
+                        if (pollTimer) {
+                            clearInterval(pollTimer);
+                            pollTimer = null;
+                        }
+                    }
+                } catch (err) {
+                    console.error("Failed to poll booking status:", err);
+                }
+            }
+
+            renderPaymentInstructions();
+            fetchStatus();
+
+            const refreshBtn = document.getElementById("refresh-status-btn");
+            if (refreshBtn) refreshBtn.addEventListener("click", fetchStatus);
+
+            if (bookingId) {
+                pollTimer = setInterval(fetchStatus, 10000);
+            }
+        })();
+    </script>
+
+</body>
+
+</html>
