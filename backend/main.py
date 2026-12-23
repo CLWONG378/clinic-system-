@@ -338,6 +338,28 @@ def _build_patient_portal_payload(cursor, patient_row) -> dict:
         for r in cursor.fetchall()
     ]
 
+    cursor.execute(
+        """
+        SELECT id, date, service, doctor, pain_score
+        FROM treatment_records
+        WHERE patient_id = ?
+        ORDER BY date DESC, id DESC
+        """,
+        (pid,),
+    )
+    treatments = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute(
+        """
+        SELECT id, date, next_followup_date, status, progress_rating
+        FROM followups
+        WHERE patient_id = ?
+        ORDER BY date DESC, id DESC
+        """,
+        (pid,),
+    )
+    followups = [dict(r) for r in cursor.fetchall()]
+
     return {
         "member": {
             "member_code": patient_row["member_code"] or "NA",
@@ -352,6 +374,8 @@ def _build_patient_portal_payload(cursor, patient_row) -> dict:
         "packages": packages,
         "payments": payments,
         "receipts": receipts,
+        "treatments": treatments,
+        "followups": followups,
     }
 
 
@@ -2308,6 +2332,95 @@ def dashboard_data(_admin: str = Depends(require_admin)):
             for s in services
         ]
     }
+
+@app.get("/dashboard/details")
+def dashboard_details(metric: str, _admin: str = Depends(require_admin)):
+    key = (metric or "").strip().lower()
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        if key == "patients":
+            cursor.execute(
+                """
+                SELECT id, member_code, name, phone, email, created_at
+                FROM patients
+                ORDER BY id DESC
+                """
+            )
+            return {"metric": key, "items": [dict(r) for r in cursor.fetchall()]}
+
+        if key == "bookings":
+            cursor.execute(
+                """
+                SELECT
+                    a.id, a.patient_id, p.member_code, p.name AS patient_name, p.phone AS patient_phone,
+                    a.service, a.doctor, a.appointment_date, a.appointment_time,
+                    a.status, a.payment_status, a.notes
+                FROM appointments a
+                LEFT JOIN patients p ON a.patient_id = p.id
+                WHERE COALESCE(a.status, 'Pending') NOT IN ('Cancelled', 'cancelled')
+                ORDER BY a.appointment_date DESC, a.appointment_time DESC
+                """
+            )
+            return {"metric": key, "items": [dict(r) for r in cursor.fetchall()]}
+
+        if key == "treatments":
+            cursor.execute(
+                """
+                SELECT
+                    t.id, t.patient_id, p.member_code, p.name AS patient_name,
+                    t.appointment_id, t.service, t.doctor, t.date, t.pain_score, t.notes, t.image
+                FROM treatment_records t
+                LEFT JOIN patients p ON t.patient_id = p.id
+                ORDER BY t.date DESC, t.id DESC
+                """
+            )
+            return {"metric": key, "items": [dict(r) for r in cursor.fetchall()]}
+
+        if key == "followups":
+            cursor.execute(
+                """
+                SELECT
+                    f.id, f.patient_id, p.member_code, p.name AS patient_name,
+                    f.date, f.next_followup_date, f.status, f.progress_rating, f.notes
+                FROM followups f
+                LEFT JOIN patients p ON f.patient_id = p.id
+                ORDER BY f.date DESC, f.id DESC
+                """
+            )
+            return {"metric": key, "items": [dict(r) for r in cursor.fetchall()]}
+
+        if key == "paid":
+            cursor.execute(
+                """
+                SELECT
+                    pay.id, pay.patient_id, p.member_code, p.name AS patient_name,
+                    pay.appointment_id, pay.item_type, pay.item_name,
+                    pay.amount, pay.currency, pay.method, pay.transaction_ref,
+                    pay.status, pay.paid_at, pay.created_at,
+                    r.id AS receipt_id, r.receipt_no
+                FROM payments pay
+                LEFT JOIN patients p ON pay.patient_id = p.id
+                LEFT JOIN receipts r
+                  ON r.payment_id = pay.id
+                  OR (r.payment_id IS NULL AND r.appointment_id IS NOT NULL AND r.appointment_id = pay.appointment_id)
+                WHERE LOWER(COALESCE(pay.status, '')) = 'paid'
+                ORDER BY pay.id DESC
+                """
+            )
+            items = [
+                {
+                    **dict(r),
+                    "download_url": f"/receipt/{r['receipt_id']}/download" if r["receipt_id"] else None,
+                }
+                for r in cursor.fetchall()
+            ]
+            return {"metric": key, "items": items}
+
+        raise HTTPException(status_code=400, detail="Invalid dashboard metric")
+    finally:
+        conn.close()
 
 @app.post("/patient-package")
 def add_patient_package(data: PatientPackageCreate, _admin: str = Depends(require_admin)):
