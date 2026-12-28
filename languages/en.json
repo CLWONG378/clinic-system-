@@ -8,6 +8,18 @@
     "services": "Services",
     "booking": "Book Appointment",
     "contact": "Contact",
+    "member_login": "Login",
+    "admin_login": "Admin",
+
+    "hero_title": "Helping You Move Better",
+    "hero_subtitle": "Professional chiropractic care for you and your family.",
+    "booking_btn": "Book Appointment",
+
+    "why_us_title": "Why Choose 樂活醫療 lohas medical?",
+    "why_us_1": "Experienced Chiropractors",
+    "why_us_2": "Personalized Treatment Plans",
+    "why_us_3": "Modern Equipment",
+    "why_us_4": "Comfortable Environment",
 
     "about_title": "About Lohas Medical",
     "about_desc1": "Lohas Medical is committed to providing comprehensive health management and spinal rehabilitation services. We combine modern chiropractic care, pain rehabilitation, and traditional Chinese orthopedics to tailor the most suitable treatment plan for every patient.",
