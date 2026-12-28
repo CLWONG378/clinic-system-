@@ -8,6 +8,18 @@
     "services": "服务类型",
     "booking": "预约诊症",
     "contact": "联系我们",
+    "member_login": "会员登录",
+    "admin_login": "管理后台",
+
+    "hero_title": "助你重拾灵活行动",
+    "hero_subtitle": "为你及家人提供专业脊骨及康复护理。",
+    "booking_btn": "立即预约",
+
+    "why_us_title": "为什么选择乐活医疗 lohas medical？",
+    "why_us_1": "经验丰富的脊医及治疗团队",
+    "why_us_2": "个性化治疗方案",
+    "why_us_3": "先进诊疗设备",
+    "why_us_4": "舒适安心的环境",
 
     "about_title": "关于乐活医疗",
     "about_desc1": "乐活医疗致力于提供全方位的健康管理与脊椎康复服务。我们结合现代脊骨神经学、痛症康复与中医骨科治疗，为每一位患者量身定制最适合的治疗方案。",
