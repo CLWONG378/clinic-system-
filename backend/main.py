@@ -254,6 +254,19 @@ def _verify_password(password: str, stored_hash: Optional[str]) -> bool:
         return False
 
 
+def _unlink_paths_safely(base_dir: Path, rel_paths, *, basename_only: bool = False) -> None:
+    base_resolved = base_dir.resolve()
+    for rel in rel_paths:
+        if not rel:
+            continue
+        target = (base_dir / Path(rel).name if basename_only else base_dir / rel).resolve()
+        if str(target).startswith(str(base_resolved)) and target.exists():
+            try:
+                target.unlink()
+            except OSError:
+                pass
+
+
 def _build_patient_portal_payload(cursor, patient_row) -> dict:
     pid = patient_row["id"]
 
@@ -389,7 +402,7 @@ class ContactInquiryCreate(BaseModel):
     name: str
     phone: str
     message: str
-    website: Optional[str] = ""  # Optional honeypot field
+    website: Optional[str] = ""
 
 class InquiryStatusUpdate(BaseModel):
     status: str
@@ -821,7 +834,6 @@ def create_booking(booking: Booking):
             cursor, booking.name, booking.phone, booking.email or ""
         )
 
-        # Enforce server-side rule: deferred payment methods must stay Unpaid until admin confirms
         requested_paid = (booking.payment_status or "").lower() == "paid"
         is_deferred = _is_deferred_payment_method(booking.payment_method)
         is_paid = requested_paid and not is_deferred
@@ -1539,6 +1551,53 @@ def update_payment(payment_id: int, data: PaymentUpdate, _admin: str = Depends(r
     conn.close()
     return {"message": "Payment updated", "id": payment_id}
 
+@app.delete("/payment/{payment_id}")
+def delete_payment(payment_id: int, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT id, patient_id, appointment_id FROM payments WHERE id = ?",
+        (payment_id,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    cursor.execute("SELECT file_path FROM receipts WHERE payment_id = ?", (payment_id,))
+    receipt_files = [r["file_path"] for r in cursor.fetchall() if r["file_path"]]
+
+    try:
+        cursor.execute("DELETE FROM receipts WHERE payment_id = ?", (payment_id,))
+        cursor.execute("DELETE FROM payments WHERE id = ?", (payment_id,))
+
+        if row["appointment_id"]:
+            cursor.execute(
+                """
+                SELECT COUNT(*) AS cnt FROM payments
+                WHERE appointment_id = ? AND LOWER(COALESCE(status, '')) = 'paid'
+                """,
+                (row["appointment_id"],),
+            )
+            remaining_paid = cursor.fetchone()["cnt"]
+            if remaining_paid == 0:
+                cursor.execute(
+                    "UPDATE appointments SET payment_status = 'Unpaid' WHERE id = ?",
+                    (row["appointment_id"],),
+                )
+
+        _maybe_save_profile_file(cursor, row["patient_id"])
+        conn.commit()
+    except sqlite3.Error as exc:
+        conn.rollback()
+        conn.close()
+        raise HTTPException(status_code=500, detail=f"Failed to delete payment: {exc}")
+
+    conn.close()
+    _unlink_paths_safely(RECEIPTS_DIR, receipt_files)
+    return {"message": "Payment deleted", "id": payment_id}
+
 @app.get("/receipt/{receipt_id}/download")
 def download_receipt(receipt_id: int, request: Request):
     admin_user = _verify_admin_token(request.cookies.get(ADMIN_COOKIE_NAME))
@@ -1838,6 +1897,47 @@ def update_appointment_details(
 
     return {"message": "Appointment updated", "id": appointment_id}
 
+@app.delete("/appointment/{appointment_id}")
+def delete_appointment(appointment_id: int, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "SELECT patient_id, google_event_id FROM appointments WHERE id = ?",
+        (appointment_id,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Appointment not found")
+
+    cursor.execute("SELECT file_path FROM receipts WHERE appointment_id = ?", (appointment_id,))
+    receipt_files = [r["file_path"] for r in cursor.fetchall() if r["file_path"]]
+
+    try:
+        cursor.execute("DELETE FROM receipts WHERE appointment_id = ?", (appointment_id,))
+        cursor.execute("DELETE FROM payments WHERE appointment_id = ?", (appointment_id,))
+        cursor.execute("UPDATE treatment_records SET appointment_id = NULL WHERE appointment_id = ?", (appointment_id,))
+        cursor.execute("DELETE FROM appointments WHERE id = ?", (appointment_id,))
+        _maybe_save_profile_file(cursor, row["patient_id"])
+        conn.commit()
+    except sqlite3.Error as exc:
+        conn.rollback()
+        conn.close()
+        raise HTTPException(status_code=500, detail=f"Failed to delete appointment: {exc}")
+
+    conn.close()
+
+    if row["google_event_id"]:
+        update_google_calendar_event_status(
+            row["google_event_id"],
+            appointment_id=appointment_id,
+            status="Cancelled",
+        )
+
+    _unlink_paths_safely(RECEIPTS_DIR, receipt_files)
+    return {"message": "Appointment deleted", "id": appointment_id}
+
 @app.get("/patients")
 def get_patients(q: Optional[str] = None, _admin: str = Depends(require_admin)):
     conn = get_connection()
@@ -2084,6 +2184,41 @@ def update_patient(patient_id: int, data: PatientUpdate, _admin: str = Depends(r
     conn.close()
     return {"message": "Patient updated"}
 
+@app.delete("/patient/{patient_id}")
+def delete_patient(patient_id: int, _admin: str = Depends(require_admin)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT id FROM patients WHERE id = ?", (patient_id,))
+    if not cursor.fetchone():
+        conn.close()
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    cursor.execute("SELECT image FROM treatment_records WHERE patient_id = ?", (patient_id,))
+    treatment_images = [r["image"] for r in cursor.fetchall() if r["image"]]
+
+    cursor.execute("SELECT file_path FROM receipts WHERE patient_id = ?", (patient_id,))
+    receipt_files = [r["file_path"] for r in cursor.fetchall() if r["file_path"]]
+
+    try:
+        cursor.execute("DELETE FROM receipts WHERE patient_id = ?", (patient_id,))
+        cursor.execute("DELETE FROM payments WHERE patient_id = ?", (patient_id,))
+        cursor.execute("DELETE FROM patient_packages WHERE patient_id = ?", (patient_id,))
+        cursor.execute("DELETE FROM treatment_records WHERE patient_id = ?", (patient_id,))
+        cursor.execute("DELETE FROM followups WHERE patient_id = ?", (patient_id,))
+        cursor.execute("DELETE FROM appointments WHERE patient_id = ?", (patient_id,))
+        cursor.execute("DELETE FROM patients WHERE id = ?", (patient_id,))
+        conn.commit()
+    except sqlite3.Error as exc:
+        conn.rollback()
+        conn.close()
+        raise HTTPException(status_code=500, detail=f"Failed to delete patient: {exc}")
+
+    conn.close()
+    _unlink_paths_safely(UPLOADS_DIR, treatment_images, basename_only=True)
+    _unlink_paths_safely(RECEIPTS_DIR, receipt_files)
+    return {"message": "Patient deleted", "id": patient_id}
+
 @app.post("/treatment/upload")
 def upload_treatment(
     patient_id: int = Form(...),
@@ -2186,14 +2321,7 @@ def delete_treatment(treatment_id: int, _admin: str = Depends(require_admin)):
     conn.commit()
     conn.close()
 
-    if row["image"]:
-        img_path = (UPLOADS_DIR / Path(row["image"]).name).resolve()
-        if str(img_path).startswith(str(UPLOADS_DIR.resolve())) and img_path.exists():
-            try:
-                img_path.unlink()
-            except OSError:
-                pass
-
+    _unlink_paths_safely(UPLOADS_DIR, [row["image"]], basename_only=True)
     return {"message": "Treatment deleted", "id": treatment_id}
 
 @app.post("/followup")

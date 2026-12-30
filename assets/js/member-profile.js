@@ -225,6 +225,7 @@ function renderAppointmentsTable(appts) {
             <td class="action-group">
               <button type="button" class="btn-secondary" data-appt-edit="${id}">編輯</button>
               ${!isPaid ? `<button type="button" class="btn-confirm-pay" data-appt-confirm="${id}">確認收款</button>` : ""}
+              <button type="button" class="btn-danger" data-appt-del="${id}">刪除</button>
             </td>
           </tr>
         `;
@@ -243,6 +244,7 @@ function renderAppointmentsTable(appts) {
           </td>
           <td>
             <select class="param-select" id="appt-doctor-${id}">
+              <option value="">NA</option>
               ${Object.entries(DOCTOR_LABELS)
                 .map(([k, lbl]) => `<option value="${escapeHtml(k)}" ${a.doctor === k ? "selected" : ""}>${escapeHtml(lbl)}</option>`)
                 .join("")}
@@ -331,6 +333,7 @@ function renderPaymentsTable(payments, receipts) {
               ${!isPaid && p.appointment_id
                 ? `<button type="button" class="btn-confirm-pay" data-appt-confirm="${Number(p.appointment_id)}">確認收款</button>`
                 : ""}
+              <button type="button" class="btn-danger" data-pay-del="${id}">刪除</button>
             </td>
           </tr>
         `;
@@ -654,11 +657,83 @@ async function selectMember(id, shouldScroll = false) {
   }
 }
 
+// --- Directory & Search Handlers ---
+const searchInput = document.getElementById("member-search-input");
+const searchBtn = document.getElementById("member-search-btn");
+const clearBtn = document.getElementById("member-clear-btn");
+const refreshBtn = document.getElementById("member-refresh-btn");
+const directoryTbody = document.getElementById("member-directory-tbody");
+
+if (directoryTbody) {
+  directoryTbody.addEventListener("click", (event) => {
+    const target = event.target.closest("tr[data-patient-id]");
+    if (!target) return;
+    const id = target.dataset.patientId;
+    if (id) selectMember(id, true);
+  });
+}
+
+if (searchBtn) {
+  searchBtn.addEventListener("click", () => {
+    loadMemberDirectory(searchInput ? searchInput.value.trim() : "");
+  });
+}
+if (clearBtn) {
+  clearBtn.addEventListener("click", () => {
+    if (searchInput) searchInput.value = "";
+    loadMemberDirectory("");
+  });
+}
+if (refreshBtn) {
+  refreshBtn.addEventListener("click", () => {
+    loadMemberDirectory(searchInput ? searchInput.value.trim() : "");
+  });
+}
+if (searchInput) {
+  searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      loadMemberDirectory(searchInput.value.trim());
+    }
+  });
+}
+
+// --- Delete Member Profile ---
+const deleteMemberBtn = document.getElementById("delete-member-btn");
+if (deleteMemberBtn) {
+  deleteMemberBtn.addEventListener("click", async () => {
+    const id = getPatientId();
+    if (!id) return alert("請先在上方列表點選一位會員");
+
+    const memberName = fields.name?.value.trim() || currentPatientData?.name || `#${id}`;
+    if (!confirm(`確定要永久刪除會員「${memberName}」(ID: ${id}) 及其所有預約、付款、收據、套餐與記錄嗎？此操作無法復原。`)) {
+      return;
+    }
+
+    try {
+      const res = await adminFetch(`${API}/patient/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+      selectedPatientId = null;
+      setUrlPatientId(null);
+      clearProfileView("已刪除該會員檔案");
+      await loadMemberDirectory(searchInput ? searchInput.value.trim() : "");
+      alert("會員檔案已刪除");
+    } catch (error) {
+      if (error.message !== "Admin session expired") {
+        setSectionStatus("profile-save-status", `刪除失敗：${error.message}`, true);
+      }
+    }
+  });
+}
+
 // --- Delegated Inline Edit / Save / Cancel / Confirm / Delete Handlers ---
 document.addEventListener("click", async (event) => {
   const btn = event.target.closest("button");
   if (!btn) return;
-  const id = getPatientId();
 
   if (btn.dataset.cancelEdit) {
     const section = btn.dataset.cancelEdit;
@@ -719,6 +794,14 @@ document.addEventListener("click", async (event) => {
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       setSectionStatus("appointments-status", `已確認預約 #${apptId} 收款並開立收據 ${data.receipt?.receipt_no || ""}`);
       await loadProfile();
+    } else if (btn.dataset.apptDel) {
+      const apptId = Number(btn.dataset.apptDel);
+      if (!confirm(`確定要刪除預約記錄 #${apptId} 嗎？`)) return;
+      const res = await adminFetch(`${API}/appointment/${apptId}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setSectionStatus("appointments-status", `已刪除預約 #${apptId}`);
+      await loadProfile();
     }
 
     // 2. Payments & Receipts
@@ -748,6 +831,14 @@ document.addEventListener("click", async (event) => {
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       editingState.payments = null;
       setSectionStatus("payments-status", `已更新付款記錄 #${payId}`);
+      await loadProfile();
+    } else if (btn.dataset.payDel) {
+      const payId = Number(btn.dataset.payDel);
+      if (!confirm(`確定要刪除付款及相關收據記錄 #${payId} 嗎？`)) return;
+      const res = await adminFetch(`${API}/payment/${payId}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setSectionStatus("payments-status", `已刪除付款及收據記錄 #${payId}`);
       await loadProfile();
     }
 
@@ -848,8 +939,8 @@ document.addEventListener("click", async (event) => {
   } catch (error) {
     if (error.message === "Admin session expired") return;
     const statusTarget =
-      btn.dataset.apptEdit || btn.dataset.apptSave || btn.dataset.apptConfirm ? "appointments-status" :
-      btn.dataset.payEdit || btn.dataset.paySave ? "payments-status" :
+      btn.dataset.apptEdit || btn.dataset.apptSave || btn.dataset.apptConfirm || btn.dataset.apptDel ? "appointments-status" :
+      btn.dataset.payEdit || btn.dataset.paySave || btn.dataset.payDel ? "payments-status" :
       btn.dataset.pkgEdit || btn.dataset.pkgSave || btn.dataset.pkgDel ? "packages-status" :
       btn.dataset.trtEdit || btn.dataset.trtSave || btn.dataset.trtDel ? "treatments-status" :
       "followups-status";
@@ -857,47 +948,7 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-// --- Directory & Profile Form Handlers ---
-const directoryTbody = document.getElementById("member-directory-tbody");
-if (directoryTbody) {
-  directoryTbody.addEventListener("click", (event) => {
-    const target = event.target.closest("tr[data-patient-id]");
-    if (!target) return;
-    const id = target.dataset.patientId;
-    if (id) selectMember(id, true);
-  });
-}
-
-const searchBtn = document.getElementById("member-search-btn");
-const clearBtn = document.getElementById("member-clear-btn");
-const refreshBtn = document.getElementById("member-refresh-btn");
-const searchInput = document.getElementById("member-search-input");
-
-if (searchBtn) {
-  searchBtn.addEventListener("click", () => {
-    loadMemberDirectory(searchInput ? searchInput.value.trim() : "");
-  });
-}
-if (clearBtn) {
-  clearBtn.addEventListener("click", () => {
-    if (searchInput) searchInput.value = "";
-    loadMemberDirectory("");
-  });
-}
-if (refreshBtn) {
-  refreshBtn.addEventListener("click", () => {
-    loadMemberDirectory(searchInput ? searchInput.value.trim() : "");
-  });
-}
-if (searchInput) {
-  searchInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      loadMemberDirectory(searchInput.value.trim());
-    }
-  });
-}
-
+// --- Profile Save / Create Actions ---
 const saveProfileBtn = document.getElementById("save-profile-params-btn");
 if (saveProfileBtn) {
   saveProfileBtn.onclick = async function () {

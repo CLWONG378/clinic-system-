@@ -133,25 +133,40 @@
       background: #e5e7eb;
     }
     .btn-danger {
-      padding: 7px 12px;
-      background: #fef2f2;
-      color: #b91c1c;
-      border: 1px solid #fecaca;
-      border-radius: 6px;
-      font-size: 0.86rem;
-      cursor: pointer;
-    }
-    .btn-danger:hover {
-      background: #fee2e2;
-    }
-    .btn-confirm-pay {
-      padding: 7px 12px;
-      background: #0f766e;
+      padding: 8px 14px;
+      background: #b91c1c;
       color: #ffffff;
       border: none;
       border-radius: 6px;
-      font-size: 0.86rem;
+      font-size: 0.88rem;
       cursor: pointer;
+    }
+    .btn-danger:hover {
+      background: #991b1b;
+    }
+    .btn-danger-sm {
+      padding: 5px 10px;
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+      border-radius: 5px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .btn-danger-sm:hover {
+      background: #fee2e2;
+    }
+    .btn-edit-sm {
+      padding: 5px 10px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #93c5fd;
+      border-radius: 5px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .btn-edit-sm:hover {
+      background: #dbeafe;
     }
     .action-group {
       display: flex;
@@ -193,20 +208,25 @@
       gap: 10px;
       margin-bottom: 12px;
     }
-    .badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.55);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
     }
-    .badge-paid { background: #dcfce7; color: #166534; }
-    .badge-unpaid { background: #fef9c3; color: #854d0e; }
-    .badge-edited { background: #e0f2fe; color: #075985; margin-left: 4px; }
-    .guard-note {
-      font-size: 0.84rem;
-      color: #6b7280;
-      margin: 4px 0 10px;
+    .modal-card {
+      background: #fff;
+      border-radius: 10px;
+      width: 100%;
+      max-width: 580px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 20px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
     }
   </style>
 </head>
@@ -279,7 +299,10 @@
           <h2 style="margin: 0 0 4px;"><span data-key="heading_member_params">會員檔案參數</span> <span id="member-code-badge"></span></h2>
           <div class="profile-meta" id="profile-file-meta">檔案名稱: NA | 最後更新: NA</div>
         </div>
-        <button type="button" class="btn-save" id="save-profile-params-btn" data-key="btn_save_params">儲存參數</button>
+        <div class="action-group">
+          <button type="button" class="btn-save" id="save-profile-params-btn" data-key="btn_save_params">儲存參數</button>
+          <button type="button" class="btn-danger" id="delete-member-btn" data-key="btn_delete_member">刪除會員</button>
+        </div>
       </div>
 
       <div class="profile-meta" id="profile-summary-bar">
@@ -337,11 +360,11 @@
       <div class="status-msg" id="profile-save-status">請先在上方列表點選一位會員</div>
     </section>
 
-    <!-- 1. Appointments (Editable) -->
+    <!-- 1. Appointments (Editable + Deletable) -->
     <section class="profile-card" id="section-appointments">
       <div class="profile-header-bar">
         <h3 style="margin: 0;" data-key="heading_appointments">預約記錄 (Appointments)</h3>
-        <span class="profile-meta">點擊「編輯」修改時段、醫師、狀態或備註；需二次確認取消或確認收款</span>
+        <span class="profile-meta">點擊「編輯」修改時段、醫師、狀態或備註；「刪除」可移除測試預約</span>
       </div>
       <div class="table-scroll">
         <table class="data-table section-table">
@@ -366,11 +389,11 @@
       <div class="status-msg" id="appointments-status"></div>
     </section>
 
-    <!-- 2. Payments & Receipts (Editable + Confirm + Issue) -->
+    <!-- 2. Payments & Receipts (Editable + Deletable + Confirm + Issue) -->
     <section class="profile-card" id="section-payments">
       <div class="profile-header-bar">
-        <h3 style="margin: 0;" data-key="heading_payments_receipts">付款與收據記錄 (Payments & Receipts)</h3>
-        <span class="profile-meta">修改金額／交易參考編號前需填寫修改原因，防止誤改帳目</span>
+        <h3 style="margin: 0;" data-key="heading_payments_receipts">付款與收據記錄 (Payments &amp; Receipts)</h3>
+        <span class="profile-meta">可編輯或刪除測試付款與收據記錄</span>
       </div>
       <div class="inline-form-grid">
         <select class="param-select" id="pay-item-type">
@@ -414,11 +437,11 @@
       <div class="status-msg" id="payments-status"></div>
     </section>
 
-    <!-- 3. Packages (Editable: sessions, expiry, status, consume, remove) -->
+    <!-- 3. Packages -->
     <section class="profile-card" id="section-packages">
       <div class="profile-header-bar">
         <h3 style="margin: 0;" data-key="heading_member_packages">會員套餐 (Packages)</h3>
-        <span class="profile-meta">可修改已用堂數、到期日、狀態或扣減一堂（需確認）</span>
+        <span class="profile-meta">可修改已用堂數、到期日、狀態或刪除</span>
       </div>
       <div class="inline-form-grid">
         <select class="param-select" id="package-select">
@@ -450,11 +473,11 @@
       <div class="status-msg" id="packages-status"></div>
     </section>
 
-    <!-- 4. Treatments (Editable: date, service, doctor, pain_score, notes, delete) -->
+    <!-- 4. Treatments -->
     <section class="profile-card" id="section-treatments">
       <div class="profile-header-bar">
         <h3 style="margin: 0;" data-key="heading_treatments">服務記錄 (Treatments)</h3>
-        <span class="profile-meta">新增或編輯治療日期、醫師、痛楚指數及記錄內容</span>
+        <span class="profile-meta">新增、編輯或刪除治療記錄</span>
       </div>
       <div class="inline-form-grid">
         <input class="param-input" id="treatment-date" type="date">
@@ -501,11 +524,11 @@
       <div class="status-msg" id="treatments-status"></div>
     </section>
 
-    <!-- 5. Follow-Up (Editable: date, next_followup_date, status, progress_rating, notes, delete) -->
+    <!-- 5. Follow-Up -->
     <section class="profile-card" id="section-followups">
       <div class="profile-header-bar">
         <h3 style="margin: 0;" data-key="heading_followups">回訪跟進 (Follow-Up)</h3>
-        <span class="profile-meta">新增或編輯回訪日期、下次跟進、狀態、評級及備註</span>
+        <span class="profile-meta">新增、編輯或刪除回訪記錄</span>
       </div>
       <div class="inline-form-grid">
         <input class="param-input" id="followup-date" type="date">
@@ -536,6 +559,216 @@
       <div class="status-msg" id="followups-status"></div>
     </section>
   </main>
+
+  <!-- Edit Appointment Modal -->
+  <div class="modal-backdrop" id="appt-edit-modal" aria-hidden="true">
+    <div class="modal-card">
+      <h3 style="margin-top: 0;">編輯預約記錄</h3>
+      <input type="hidden" id="edit-appt-id">
+      <div class="param-grid">
+        <div class="param-field">
+          <label class="param-label" for="edit-appt-service">服務</label>
+          <select class="param-select" id="edit-appt-service">
+            <option value="spinal_correction">脊柱矯正</option>
+            <option value="pain_rehabilitation">疼痛康復</option>
+            <option value="postpartum_recovery">產後康復</option>
+            <option value="posture_adjustment">體態調整</option>
+            <option value="foot_treatment">足科治療</option>
+            <option value="chinese_orthopedics">中醫骨科</option>
+            <option value="psychological_consultation">心理諮詢</option>
+            <option value="nutrition">營養食療</option>
+            <option value="online_consultation">網上診症</option>
+          </select>
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-appt-doctor">醫師</label>
+          <select class="param-select" id="edit-appt-doctor">
+            <option value="">NA</option>
+            <option value="wong_yat_tak">王溢德 醫師</option>
+            <option value="wong_yat_ki">王溢琪 醫師</option>
+          </select>
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-appt-date">日期</label>
+          <input class="param-input" id="edit-appt-date" type="date">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-appt-time">時間</label>
+          <input class="param-input" id="edit-appt-time" type="text">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-appt-status">狀態</label>
+          <input class="param-input" id="edit-appt-status" type="text">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-appt-payment-status">付款狀態</label>
+          <input class="param-input" id="edit-appt-payment-status" type="text">
+        </div>
+        <div class="param-field full-width">
+          <label class="param-label" for="edit-appt-notes">備註</label>
+          <textarea class="param-textarea" id="edit-appt-notes"></textarea>
+        </div>
+      </div>
+      <div class="action-group" style="justify-content: flex-end; margin-top: 16px;">
+        <button type="button" class="btn-secondary" id="close-appt-modal-btn">取消</button>
+        <button type="button" class="btn-save" id="save-appt-modal-btn">儲存預約</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Payment / Receipt Modal -->
+  <div class="modal-backdrop" id="pay-edit-modal" aria-hidden="true">
+    <div class="modal-card">
+      <h3 style="margin-top: 0;">編輯付款與收據記錄</h3>
+      <input type="hidden" id="edit-pay-id">
+      <div class="param-grid">
+        <div class="param-field">
+          <label class="param-label" for="edit-pay-type">類別</label>
+          <select class="param-select" id="edit-pay-type">
+            <option value="treatment">治療項目</option>
+            <option value="package">會員套餐</option>
+            <option value="product">健康產品</option>
+          </select>
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-pay-name">項目名稱</label>
+          <input class="param-input" id="edit-pay-name" type="text">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-pay-amount">金額 (HKD)</label>
+          <input class="param-input" id="edit-pay-amount" type="number" step="0.01">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-pay-method">付款方式</label>
+          <input class="param-input" id="edit-pay-method" type="text">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-pay-status">狀態</label>
+          <input class="param-input" id="edit-pay-status" type="text">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-pay-receipt-no">收據編號</label>
+          <input class="param-input" id="edit-pay-receipt-no" type="text">
+        </div>
+        <div class="param-field full-width">
+          <label class="param-label" for="edit-pay-ref">交易參考編號</label>
+          <input class="param-input" id="edit-pay-ref" type="text">
+        </div>
+      </div>
+      <div class="action-group" style="justify-content: flex-end; margin-top: 16px;">
+        <button type="button" class="btn-secondary" id="close-pay-modal-btn">取消</button>
+        <button type="button" class="btn-save" id="save-pay-modal-btn">儲存付款</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Package Modal -->
+  <div class="modal-backdrop" id="pkg-edit-modal" aria-hidden="true">
+    <div class="modal-card">
+      <h3 style="margin-top: 0;">編輯會員套餐</h3>
+      <input type="hidden" id="edit-pkg-id">
+      <div class="param-grid">
+        <div class="param-field">
+          <label class="param-label" for="edit-pkg-used">已用堂數</label>
+          <input class="param-input" id="edit-pkg-used" type="number" min="0">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-pkg-expiry">到期日</label>
+          <input class="param-input" id="edit-pkg-expiry" type="date">
+        </div>
+        <div class="param-field full-width">
+          <label class="param-label" for="edit-pkg-status">狀態</label>
+          <input class="param-input" id="edit-pkg-status" type="text" placeholder="active / expired / completed">
+        </div>
+      </div>
+      <div class="action-group" style="justify-content: flex-end; margin-top: 16px;">
+        <button type="button" class="btn-secondary" id="close-pkg-modal-btn">取消</button>
+        <button type="button" class="btn-save" id="save-pkg-modal-btn">儲存套餐</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Treatment Modal -->
+  <div class="modal-backdrop" id="tr-edit-modal" aria-hidden="true">
+    <div class="modal-card">
+      <h3 style="margin-top: 0;">編輯服務記錄</h3>
+      <input type="hidden" id="edit-tr-id">
+      <div class="param-grid">
+        <div class="param-field">
+          <label class="param-label" for="edit-tr-date">日期</label>
+          <input class="param-input" id="edit-tr-date" type="date">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-tr-service">服務</label>
+          <select class="param-select" id="edit-tr-service">
+            <option value="spinal_correction">脊柱矯正</option>
+            <option value="pain_rehabilitation">疼痛康復</option>
+            <option value="postpartum_recovery">產後康復</option>
+            <option value="posture_adjustment">體態調整</option>
+            <option value="foot_treatment">足科治療</option>
+            <option value="chinese_orthopedics">中醫骨科</option>
+            <option value="psychological_consultation">心理諮詢</option>
+            <option value="nutrition">營養食療</option>
+            <option value="online_consultation">網上診症</option>
+          </select>
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-tr-doctor">醫師</label>
+          <select class="param-select" id="edit-tr-doctor">
+            <option value="">NA</option>
+            <option value="wong_yat_tak">王溢德 醫師</option>
+            <option value="wong_yat_ki">王溢琪 醫師</option>
+          </select>
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-tr-pain">痛楚指數 (0-10)</label>
+          <input class="param-input" id="edit-tr-pain" type="number" min="0" max="10">
+        </div>
+        <div class="param-field full-width">
+          <label class="param-label" for="edit-tr-notes">記錄內容</label>
+          <textarea class="param-textarea" id="edit-tr-notes"></textarea>
+        </div>
+      </div>
+      <div class="action-group" style="justify-content: flex-end; margin-top: 16px;">
+        <button type="button" class="btn-secondary" id="close-tr-modal-btn">取消</button>
+        <button type="button" class="btn-save" id="save-tr-modal-btn">儲存記錄</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Follow-Up Modal -->
+  <div class="modal-backdrop" id="fu-edit-modal" aria-hidden="true">
+    <div class="modal-card">
+      <h3 style="margin-top: 0;">編輯回訪跟進</h3>
+      <input type="hidden" id="edit-fu-id">
+      <div class="param-grid">
+        <div class="param-field">
+          <label class="param-label" for="edit-fu-date">回訪日期</label>
+          <input class="param-input" id="edit-fu-date" type="date">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-fu-next">下次跟進</label>
+          <input class="param-input" id="edit-fu-next" type="date">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-fu-status">狀態</label>
+          <input class="param-input" id="edit-fu-status" type="text">
+        </div>
+        <div class="param-field">
+          <label class="param-label" for="edit-fu-progress">進度評級</label>
+          <input class="param-input" id="edit-fu-progress" type="text">
+        </div>
+        <div class="param-field full-width">
+          <label class="param-label" for="edit-fu-notes">備註</label>
+          <textarea class="param-textarea" id="edit-fu-notes"></textarea>
+        </div>
+      </div>
+      <div class="action-group" style="justify-content: flex-end; margin-top: 16px;">
+        <button type="button" class="btn-secondary" id="close-fu-modal-btn">取消</button>
+        <button type="button" class="btn-save" id="save-fu-modal-btn">儲存回訪</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/assets/js/admin-i18n.js"></script>
   <script src="/assets/js/member-profile.js"></script>
